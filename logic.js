@@ -112,8 +112,33 @@
   /* ------------------------------------------------------------ creator fit */
   function categoryNiches(cat) { return CATEGORY_NICHES[lc(cat)] || []; }
 
+  // Rule-of-thumb Instagram engagement benchmarks by account size (interactions / followers).
+  // Published averages differ by source and year, so these are a sanity check, not a verdict.
+  function engagementBenchmark(followers) {
+    var f = num(followers);
+    if (f < 5000) return 0.048;
+    if (f < 20000) return 0.035;
+    if (f < 100000) return 0.025;
+    if (f < 500000) return 0.018;
+    if (f < 1000000) return 0.014;
+    return 0.012;
+  }
+  function listOf(v) { return splitList(v).map(lc); }
+  function confidenceOf(c) {
+    var pts = 0;
+    if (num(c.followers) > 0) pts++;
+    if (num(c.avgViews) > 0) pts++;
+    if (num(c.rateReel) > 0) pts++;
+    if (c.vet === "proceed") pts++;
+    if (c.status === "onboarded") pts++;
+    return pts >= 4 ? "high" : pts >= 2 ? "medium" : "low";
+  }
+  function isMinor(c) { return c.minor === true || (typeof c.age === "number" && c.age > 0 && c.age < 18); }
+
   function creatorFit(brand, creator) {
-    var reasons = [], score = 0;
+    var reasons = [], flags = [], score = 0;
+    if (isMinor(creator)) return { score: 0, reasons: [], flags: ["Minor: needs parent/guardian consent, not matched"], confidence: "low", excluded: true };
+    if (creator.vet === "drop") return { score: 0, reasons: [], flags: ["Marked 'drop' in vetting"], confidence: "low", excluded: true };
     var want = categoryNiches(brand.category);
     var have = splitList(creator.niche);
     // "lifestyle" appears in most categories, so on its own it is only a weak signal.
@@ -131,12 +156,20 @@
     var langOverlap = bl.filter(function (l) { return cl.indexOf(l) >= 0; });
     if (langOverlap.length) { score += 6; reasons.push("Language: " + langOverlap.join(", ")); }
 
-    var views = num(creator.avgViews), followers = num(creator.followers);
-    var er = engagementRate(creator);
-    if (er != null) {
-      if (er >= 0.05) { score += 10; reasons.push("Strong engagement (" + (er * 100).toFixed(1) + "%)"); }
-      else if (er >= 0.025) { score += 6; reasons.push("Healthy engagement (" + (er * 100).toFixed(1) + "%)"); }
-      else if (er >= 0.01) score += 2;
+    var views = num(creator.avgViews), followers = num(creator.followers), eng = num(creator.avgEngagements);
+    var perFollower = followers > 0 && eng > 0 ? eng / followers : null;
+    if (perFollower != null) {
+      var ratio = perFollower / engagementBenchmark(followers);
+      if (ratio >= 1.5) { score += 10; reasons.push("Engagement well above typical for this size (" + (perFollower * 100).toFixed(1) + "%)"); }
+      else if (ratio >= 0.8) { score += 6; reasons.push("Engagement in line for this size (" + (perFollower * 100).toFixed(1) + "%)"); }
+      else if (ratio < 0.4 && followers >= 10000) { score -= 8; flags.push("Low engagement for " + fmtCompact(followers) + " followers: check audience quality"); }
+    } else {
+      var er = engagementRate(creator);
+      if (er != null) {
+        if (er >= 0.05) { score += 10; reasons.push("Strong engagement (" + (er * 100).toFixed(1) + "%)"); }
+        else if (er >= 0.025) { score += 6; reasons.push("Healthy engagement (" + (er * 100).toFixed(1) + "%)"); }
+        else if (er >= 0.01) score += 2;
+      }
     }
     if (followers > 0 && views > 0) {
       var vf = views / followers;
@@ -147,10 +180,24 @@
     var rate = num(creator.rateReel);
     if (rate > 0 && band.max !== Infinity) {
       if (rate <= band.max * 0.5) { score += 6; reasons.push("Rate fits budget (" + fmtINR(rate) + "/reel)"); }
-      else if (rate > band.max) { score -= 15; reasons.push("Reel rate is above this budget band"); }
+      else if (rate > band.max) { score -= 15; flags.push("Reel rate is above this budget band"); }
     }
-    if (creator.status && creator.status !== "onboarded") score -= 10;
-    return { score: Math.max(0, Math.min(100, Math.round(score))), reasons: reasons };
+
+    // Brand history and conflicts (past partners, competitors)
+    var past = listOf(creator.pastBrands), bname = lc(brand.name);
+    if (bname && past.some(function (p) { return p === bname; })) { score += 6; reasons.push("Has worked with this brand before"); }
+    var comps = listOf(brand.competitors);
+    var clash = comps.filter(function (cp) { return past.some(function (p) { return p.indexOf(cp) >= 0 || cp.indexOf(p) >= 0; }); });
+    if (clash.length) { score -= 20; flags.push("Has worked with a competitor: " + clash.join(", ")); }
+
+    if (creator.vet === "proceed") { score += 5; reasons.push("Vetted: proceed"); }
+    else if (creator.vet === "conditional") { score -= 5; flags.push("Vetting is conditional"); }
+    if (creator.availability === "busy") { score -= 10; flags.push("Marked busy"); }
+    if (creator.status && creator.status !== "onboarded") { score -= 10; flags.push("Not onboarded yet"); }
+
+    if (!(followers > 0)) { flags.push("No stats yet: add followers and views to trust this score"); score = Math.min(score, 55); }
+    else if (!(rate > 0)) flags.push("No rate yet");
+    return { score: Math.max(0, Math.min(100, Math.round(score))), reasons: reasons, flags: flags, confidence: confidenceOf(creator), excluded: false };
   }
 
   function engagementRate(c) {
@@ -162,15 +209,70 @@
     return null;
   }
 
+  // opts: n, sameCityOnly, requireStats, vettedOnly, tag, minFollowers, hideFlagged, onboardedOnly
   function matchCreators(brand, creators, opts) {
     opts = opts || {};
-    var n = opts.n || 5;
-    var scored = (creators || []).map(function (c) {
+    var n = opts.n || 5, tag = lc(opts.tag || "");
+    var scored = (creators || []).filter(function (c) {
+      if (opts.onboardedOnly && c.status !== "onboarded") return false;
+      if (opts.sameCityOnly && lc(c.city) !== lc(brand.city)) return false;
+      if (opts.requireStats && !(num(c.followers) > 0)) return false;
+      if (opts.vettedOnly && c.vet !== "proceed") return false;
+      if (opts.minFollowers && num(c.followers) < num(opts.minFollowers)) return false;
+      if (tag && listOf(c.tags).indexOf(tag) < 0) return false;
+      return true;
+    }).map(function (c) {
       var f = creatorFit(brand, c);
-      return { creator: c, score: f.score, reasons: f.reasons };
-    });
+      return { creator: c, score: f.score, reasons: f.reasons, flags: f.flags, confidence: f.confidence };
+    }).filter(function (x) { return !(opts.hideFlagged && x.flags.length); });
     scored.sort(function (a, b) { return b.score - a.score || num(b.creator.avgViews) - num(a.creator.avgViews); });
     return scored.filter(function (x) { return x.score > 0; }).slice(0, n);
+  }
+
+  /* ------------------------------------------------------------ creator database health */
+  function digits(s) { return String(s || "").replace(/\D/g, "").slice(-10); }
+  function creatorIssues(c, all) {
+    var out = [];
+    if (isMinor(c)) out.push("minor");
+    if (!(num(c.followers) > 0)) out.push("nostats");
+    else if (!(num(c.rateReel) > 0)) out.push("norate");
+    if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) out.push("bademail");
+    if (!splitList(c.niche).length) out.push("noniche");
+    if (all) {
+      var p = digits(c.phone), em = lc(c.email);
+      if (all.some(function (x) { return x !== c && ((p && digits(x.phone) === p) || (em && lc(x.email) === em)); })) out.push("dup");
+    }
+    return out;
+  }
+  function completeness(c) {
+    var checks = [num(c.followers) > 0, num(c.avgViews) > 0, num(c.rateReel) > 0, splitList(c.niche).length > 0, !!c.city, splitList(c.languages).length > 0, !!(c.email || c.phone), !!c.vet];
+    return Math.round(checks.filter(Boolean).length / checks.length * 100);
+  }
+  // Groups of creators that share a phone number or email. Different handles may still be one person.
+  function findDuplicates(creators) {
+    var groups = [], seen = {};
+    (creators || []).forEach(function (a) {
+      if (seen[a.id]) return;
+      var g = (creators || []).filter(function (b) {
+        return a === b || (digits(a.phone) && digits(a.phone) === digits(b.phone)) || (lc(a.email) && lc(a.email) === lc(b.email));
+      });
+      if (g.length > 1) { g.forEach(function (x) { seen[x.id] = true; }); groups.push(g); }
+    });
+    return groups;
+  }
+  function mergeCreators(keep, drop) {
+    var m = Object.assign({}, keep);
+    ["name", "city", "email", "phone", "vet", "availability", "lastContact"].forEach(function (k) { if (!m[k] && drop[k]) m[k] = drop[k]; });
+    ["followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic"].forEach(function (k) { if (!(num(m[k]) > 0) && num(drop[k]) > 0) m[k] = drop[k]; });
+    ["niche", "languages", "tags", "pastBrands"].forEach(function (k) {
+      var seenK = {}; m[k] = splitList(m[k]).concat(splitList(drop[k])).filter(function (v) { var key = lc(v); if (seenK[key]) return false; seenK[key] = true; return true; });
+    });
+    m.minor = isMinor(keep) || isMinor(drop);
+    m.notes = [keep.notes, "Merged with @" + drop.handle + ".", drop.notes].filter(Boolean).join(" ");
+    m.log = (keep.log || []).concat(drop.log || []);
+    m.checklist = Object.assign({}, drop.checklist || {}, keep.checklist || {});
+    if (keep.status !== "onboarded" && drop.status === "onboarded") m.status = "onboarded";
+    return m;
   }
 
   /* ------------------------------------------------------------ lead priority */
@@ -300,12 +402,12 @@
     return { done: done, total: CHECKLIST.length, pct: Math.round(done / CHECKLIST.length * 100), missing: CHECKLIST.filter(function (i) { return !c[i.key]; }).map(function (i) { return i.label; }) };
   }
 
-  function validateCreator(c) {
+  function validateCreator(c, opts) {
     var errs = [];
     if (!c.name || !String(c.name).trim()) errs.push("Name is required.");
     if (!c.handle || !String(c.handle).trim()) errs.push("Instagram handle is required.");
     else if (!/^@?[A-Za-z0-9._]{1,30}$/.test(String(c.handle).trim())) errs.push("Instagram handle can use letters, numbers, dots and underscores only.");
-    if (!(num(c.followers) > 0)) errs.push("Followers must be a number above 0.");
+    if (!(opts && opts.allowNoStats && !c.followers) && !(num(c.followers) > 0)) errs.push("Followers must be a number above 0.");
     if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) errs.push("Email looks invalid.");
     ["avgViews", "rateReel", "rateStory", "rateStatic"].forEach(function (k) {
       if (c[k] !== undefined && c[k] !== "" && num(c[k], -1) < 0) errs.push(k + " must be a positive number.");
@@ -479,7 +581,7 @@
         niche: cat && cat !== "other" ? [cat] : [], city: titleCase(String(L.city || "").replace(/,?\s*MP$/i, "").trim()),
         languages: splitList(String(L.languages || "").toLowerCase()), followers: 0, avgViews: 0, avgEngagements: 0, rateReel: 0, rateStory: 0, rateStatic: 0,
         email: emailOk ? email : String(L.email_id || ""), phone: L.whatsapp_number || "", status: "invited", checklist: {}, notes: notes.join(" "),
-        createdAt: todayISO(), source: "cityxo.com", leadId: L.lead_id || "", minor: minor
+        createdAt: todayISO(), source: "cityxo.com", leadId: L.lead_id || "", minor: minor, age: age, gender: String(L.gender || ""), tags: ["cityxo"], pastBrands: [], vet: "", availability: "", lastContact: "", log: []
       });
     });
     return out;
@@ -536,7 +638,7 @@
   }
 
   return {
-    parseCityXO: parseCityXO, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
+    parseCityXO: parseCityXO, creatorIssues: creatorIssues, completeness: completeness, findDuplicates: findDuplicates, mergeCreators: mergeCreators, engagementBenchmark: engagementBenchmark, isMinor: isMinor, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
     num: num, lc: lc, splitList: splitList, median: median, daysBetween: daysBetween, todayISO: todayISO, addDays: addDays,
     fmtINR: fmtINR, fmtCompact: fmtCompact, uid: uid,
     signalScore: signalScore, creatorFit: creatorFit, engagementRate: engagementRate, matchCreators: matchCreators, leadPriority: leadPriority,

@@ -25,6 +25,24 @@ A free, no-install web tool for influencer agencies whose goal is to **land bran
 
 On the Creators page, copy the join link and send it to a creator. They fill the form on their phone and get a short code (`DD1.…`) to send you on WhatsApp or email. Paste the code into dealdesk to add them to your roster. Their details never touch a server.
 
+## Creator database
+
+The Creators page is a small influencer CRM that runs in your browser (and stays encrypted):
+
+- Filters for status, city, niche, tag and vetting decision; search; sorting; 50 per page.
+- Data-health chips: no stats, no rate, minors, possible duplicates, bad email, no niche, not vetted.
+- Select many creators, then tag, set status, set vetting or availability, mark contacted, export or delete in one go.
+- Edit followers, average views and Reel rate straight in the table.
+- Duplicate finder (same phone or email) with a merge that fills the gaps.
+- Per-creator tags, past brand partners, vetting decision (proceed, conditional, drop), availability and a contact log.
+- Import the cityxo.com sign-up export (cleans names and cities, merges repeat sign-ups, skips test rows, flags under-18s).
+
+## How Pitch Match works
+
+Each creator is scored 0 to 100 for the chosen brand from: niche fit, same city, language, engagement judged against account size, budget fit, past work with the brand, competitor conflicts, vetting status and availability. Every point is explained, and warnings are shown separately. The signals follow what agency and creator-platform guidance keeps recommending: topical fit, audience and engagement quality over raw follower count, brand history and safety, and vetting before each campaign (sources: Sprout Social, Modash, Collabstr, HypeAuditor, Influencity and Kolsquare feature pages, HubSpot's LinkedIn creator-vetting scorecard).
+
+Rules that are never overridden: creators under 18 and creators marked "drop" are not matched, and a creator with no stats is capped at 55 and marked low confidence. Filters narrow the shortlist (same city, onboarded only, has stats, vetted only, tag, minimum followers, hide warnings). The engagement benchmarks are rules of thumb, not market data.
+
 ## Security model (read this)
 
 dealdesk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.

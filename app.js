@@ -44,9 +44,9 @@
     b.brands = Array.isArray(o.brands) ? o.brands : [];
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
     b.brands.forEach(function (x) {
-      x.signals = x.signals || {}; x.contact = x.contact || {}; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
+      x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
     });
-    b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; });
+    b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; x.tags = x.tags || []; x.pastBrands = x.pastBrands || []; x.vet = x.vet || ""; x.availability = x.availability || ""; x.lastContact = x.lastContact || ""; x.log = x.log || []; });
     b.campaigns.forEach(function (x) { x.results = x.results || {}; x.creatorIds = x.creatorIds || []; });
     return b;
   }
@@ -108,7 +108,9 @@
     ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["data", "Data & Settings", "⚙"]
   ];
   var lastGenerated = "", pendingRestore = "";
-  var ui = { radar: { q: "", cat: "", pri: "" }, creators: { q: "", status: "" }, pitch: { brandId: "", band: "", fee: null, goal: "", picks: {} } };
+  var ui = { radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
+  function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
+  function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
 
   function route() {
     var h = (location.hash || "#/dashboard").replace(/^#\/?/, "");
@@ -245,6 +247,7 @@
       '<div class="field"><label class="f" for="bf-city">City</label><input type="text" id="bf-city" name="city" value="' + esc(b.city) + '"></div>' +
       '<div class="field"><label class="f" for="bf-band">Likely budget (per campaign, INR)</label><select id="bf-band" name="budgetBand">' + bands.map(function (c) { return '<option value="' + c + '"' + (b.budgetBand === c ? " selected" : "") + ">" + (c === "unknown" ? "Not sure" : c.replace("<", "Under ").replace("L", " lakh").replace("k", "k")) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="bf-lang">Languages</label><input type="text" id="bf-lang" name="languages" value="' + esc((b.languages || []).join(", ")) + '" placeholder="hindi, english"></div>' +
+      '<div class="field"><label class="f" for="bf-comp">Competitor brands (comma separated)</label><input type="text" id="bf-comp" name="competitors" value="' + esc((b.competitors || []).join(", ")) + '" placeholder="used to flag creators who promoted them"></div>' +
       '<div class="field"><label class="f" for="bf-cn">Contact name</label><input type="text" id="bf-cn" name="contactName" value="' + esc(b.contact.name) + '"></div>' +
       '<div class="field"><label class="f" for="bf-ce">Contact email</label><input type="email" id="bf-ce" name="contactEmail" value="' + esc(b.contact.email) + '"></div></div>' +
       '<div class="field"><label class="f">Signals you have noticed</label><div class="checks">' + D.SIGNALS.map(function (s) {
@@ -264,7 +267,7 @@
     var obj = {
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").replace(/^@/, "").trim(), category: f.get("category"), city: String(f.get("city") || "").trim(),
       budgetBand: f.get("budgetBand"), languages: D.splitList(f.get("languages")), contact: { name: String(f.get("contactName") || "").trim(), email: String(f.get("contactEmail") || "").trim(), phone: b && b.contact ? b.contact.phone : "" },
-      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", signals: {}
+      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), signals: {}
     };
     D.SIGNALS.forEach(function (s) { obj.signals[s.key] = f.get("sig_" + s.key) === "on"; });
     var errs = D.validateBrand(obj); if (errs.length) return showErrs(errs);
@@ -350,14 +353,20 @@
       }).join("") + '</select></div><div class="field" style="margin:0"><label class="f" for="pt-fee">Agency fee on top (%)</label><input type="number" id="pt-fee" min="0" max="100" step="1" value="' + esc(ui.pitch.fee) + '" data-pitch="1"></div></div></div>';
     if (!cur) return h + '<div class="empty"><h3>Choose a brand to see matches</h3></div>';
     var brand = Object.assign({}, cur, { budgetBand: ui.pitch.band || cur.budgetBand });
-    var matches = D.matchCreators(brand, S.creators, { n: 8 });
+    var pf = ui.pitch.f, mo = { n: 8, sameCityOnly: pf.sameCity, requireStats: pf.requireStats, vettedOnly: pf.vettedOnly, hideFlagged: pf.hideFlagged, onboardedOnly: pf.onboardedOnly, tag: pf.tag, minFollowers: D.num(pf.minFollowers, 0) };
+    var matches = D.matchCreators(brand, S.creators, mo);
+    function pchk(k, label) { return '<label class="check"><input type="checkbox" data-change="pitch-filter" data-k="' + k + '"' + (pf[k] ? " checked" : "") + "> " + label + "</label>"; }
+    var tags = distinct(function (c) { return D.splitList(c.tags); });
+    h += '<div class="card no-print" style="margin-bottom:16px"><h2>Narrow the shortlist</h2><div class="checks">' + pchk("sameCity", "Same city as the brand only") + pchk("onboardedOnly", "Onboarded creators only") + pchk("requireStats", "Only creators with stats") + pchk("vettedOnly", "Only vetted (proceed)") + pchk("hideFlagged", "Hide creators with warnings") + "</div>" +
+      '<div class="fgrid" style="margin-top:10px"><div class="field" style="margin:0"><label class="f" for="pf-tag">Tag</label><select id="pf-tag" data-change="pitch-filter" data-k="tag">' + optList(tags, pf.tag, "Any tag") + '</select></div><div class="field" style="margin:0"><label class="f" for="pf-min">Minimum followers</label><input type="number" id="pf-min" min="0" data-change="pitch-filter" data-k="minFollowers" value="' + esc(pf.minFollowers) + '"></div></div>' +
+      '<details style="margin-top:12px"><summary class="small" style="cursor:pointer">How the match score works</summary><p class="small muted" style="margin-top:8px">Built from what agencies and creator platforms say matters most: topical fit with the brand, same city and language, engagement judged against account size (not raw follower count), brand history (past partners, competitor conflicts), vetting status, availability and budget fit. Creators under 18 and creators marked "drop" are never matched. A creator with no stats is capped at 55 and marked low confidence. Scores are a ranking aid, so confirm with the creator\'s real insights before you pitch.</p></details></div>';
     if (!ui.pitch.picks) { ui.pitch.picks = {}; matches.slice(0, 3).forEach(function (m) { ui.pitch.picks[m.creator.id] = { on: true, reels: 1, stories: 0 }; }); }
-    if (!matches.length) return h + '<div class="empty"><h3>No creator fits ' + esc(cur.name) + ' yet</h3><p>Add creators with niches such as ' + esc((D.CATEGORY_NICHES[cur.category] || []).join(", ") || "the brand's category") + ".</p></div>";
+    if (!matches.length) return h + '<div class="empty"><h3>No creator fits ' + esc(cur.name) + ' with these filters</h3><p>Loosen a filter above, or add creators with niches such as ' + esc((D.CATEGORY_NICHES[cur.category] || []).join(", ") || "the brand's category") + ".</p></div>";
     h += '<div class="split"><div class="card"><h2>Matched creators</h2>' + matches.map(function (m) {
       var c = m.creator, pk = ui.pitch.picks[c.id] || { on: false, reels: 1, stories: 0 };
-      return '<div class="pickrow"><input type="checkbox" data-pitch="1" data-pick="' + esc(c.id) + '" aria-label="Include ' + esc(c.name) + '"' + (pk.on ? " checked" : "") + '><div><b>' + esc(c.name) + '</b> <span class="score-pill">' + m.score + '</span><div class="small muted">' + D.fmtCompact(c.followers) + " followers · " + D.fmtCompact(c.avgViews) + " avg views · " + D.fmtINR(c.rateReel) + "/Reel" + (c.status !== "onboarded" ? " · not onboarded" : "") + "</div></div>" +
+      return '<div class="pickrow"><input type="checkbox" data-pitch="1" data-pick="' + esc(c.id) + '" aria-label="Include ' + esc(c.name) + '"' + (pk.on ? " checked" : "") + '><div><b>' + esc(c.name) + '</b> <span class="score-pill">' + m.score + '</span> <span class="badge ' + (m.confidence === "high" ? "b-ok" : m.confidence === "medium" ? "b-warm" : "b-muted") + '" title="How complete the data behind this score is">' + m.confidence + ' confidence</span><div class="small muted">' + D.fmtCompact(c.followers) + " followers · " + D.fmtCompact(c.avgViews) + " avg views · " + D.fmtINR(c.rateReel) + "/Reel" + "</div></div>" +
         '<label class="mini small">Reels <input type="number" min="0" max="20" data-pitch="1" data-reels="' + esc(c.id) + '" value="' + pk.reels + '"></label><label class="mini small">Stories <input type="number" min="0" max="50" data-pitch="1" data-stories="' + esc(c.id) + '" value="' + pk.stories + '"></label>' +
-        '<div class="why">' + esc(m.reasons.join(" · ") || "Low fit") + "</div></div>";
+        '<div class="why">' + esc(m.reasons.join(" · ") || "Low fit") + "</div>" + (m.flags.length ? '<div class="flags">' + m.flags.map(function (f) { return '<span class="flag">' + esc(f) + "</span>"; }).join("") + "</div>" : "") + "</div>";
     }).join("") + '<div class="field" style="margin-top:14px"><label class="f" for="pt-goal">Campaign goal (shown in the pitch)</label><input type="text" id="pt-goal" data-pitch="1" value="' + esc(ui.pitch.goal) + '" placeholder="Drive walk-ins to the new outlet"></div></div>' +
       '<div class="card"><h2>Your pitch</h2><div id="pitch-preview"></div></div></div>';
     return h;
@@ -380,7 +389,8 @@
     if (!picks.length) { lastPitch = null; el.innerHTML = '<div class="empty" style="padding:20px">Tick at least one creator with one or more deliverables.</div>'; return; }
     var p = D.buildPitch(brand, picks, S.agency, { feePct: ui.pitch.fee, goal: ui.pitch.goal });
     lastPitch = p;
-    el.innerHTML = '<div class="tiles"><div class="tile"><div class="n">' + D.fmtINR(p.total) + '</div><div class="l">Total</div></div><div class="tile"><div class="n">' + D.fmtCompact(p.totalViews) + '</div><div class="l">Expected views</div></div><div class="tile"><div class="n">' + (p.cpm == null ? "-" : D.fmtINR(p.cpm)) + '</div><div class="l">Per 1,000 views</div></div></div>' +
+    var gaps = picks.filter(function (x) { return !(D.num(x.creator.rateReel) > 0) || !(D.num(x.creator.followers) > 0); }).map(function (x) { return x.creator.name; });
+    el.innerHTML = (gaps.length ? '<div class="callout warn" role="alert"><b>Add missing numbers before sending:</b> ' + esc(gaps.join(", ")) + ' has no rate or stats yet, so the total and views are understated.</div>' : "") + '<div class="tiles"><div class="tile"><div class="n">' + D.fmtINR(p.total) + '</div><div class="l">Total</div></div><div class="tile"><div class="n">' + D.fmtCompact(p.totalViews) + '</div><div class="l">Expected views</div></div><div class="tile"><div class="n">' + (p.cpm == null ? "-" : D.fmtINR(p.cpm)) + '</div><div class="l">Per 1,000 views</div></div></div>' +
       '<pre class="copy" id="pitch-text"></pre><div class="row no-print" style="margin-top:12px"><button class="btn primary" data-act="pitch-copy">Copy pitch</button><button class="btn" data-act="print">Print / Save as PDF</button><button class="btn" data-act="pitch-sent">Mark brand as pitched</button></div>';
     $("#pitch-text").textContent = p.text;
   }
@@ -392,24 +402,93 @@
       '<div class="row no-print"><button class="btn" data-act="import-cityxo">Import CITY XO export</button><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
       '<div class="card no-print" style="margin-bottom:16px"><h2>Onboard a creator</h2><div class="split"><div><label class="f">1. Send this link</label>' + (link ? '<div class="row"><input type="text" readonly value="' + esc(link) + '" id="join-link" aria-label="Join link"><button class="btn" data-act="copy-join">Copy</button></div>' : '<p class="small muted">Open dealdesk from its web address (GitHub Pages) to get a shareable join link.</p>') +
       '<div class="hint">The creator fills a form on their phone and gets an encrypted code that only your workspace can open.</div></div><div><label class="f" for="join-code">2. Paste the code they send back</label><div class="row"><input type="text" id="join-code" placeholder="DD1...."><button class="btn primary" data-act="import-code">Add to roster</button></div></div></div></div>' +
-      '<div class="toolbar no-print"><input type="search" id="cr-q" placeholder="Search creators" aria-label="Search creators" value="' + esc(ui.creators.q) + '"><select id="cr-status" aria-label="Status"><option value="">All statuses</option><option value="onboarded"' + (ui.creators.status === "onboarded" ? " selected" : "") + '>Onboarded</option><option value="invited"' + (ui.creators.status === "invited" ? " selected" : "") + '>Invited</option></select></div>' +
+      crToolbar() +
       '<div id="creator-list"></div><input type="file" id="file-creators" accept=".csv,text/csv" hidden><input type="file" id="file-cityxo" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values" hidden>';
   }
+  var QUALITY = { nostats: "No stats", norate: "No rate", minor: "Minors", dup: "Possible duplicates", bademail: "Bad email", noniche: "No niche", unvetted: "Not vetted" };
+  function distinct(fn) { var seen = {}, out = []; S.creators.forEach(function (c) { fn(c).forEach(function (v) { var k = D.lc(v); if (k && !seen[k]) { seen[k] = true; out.push(v); } }); }); return out.sort(); }
+  function optList(vals, cur, label) { return '<option value="">' + label + "</option>" + vals.map(function (v) { return '<option value="' + esc(v) + '"' + (D.lc(cur) === D.lc(v) ? " selected" : "") + ">" + esc(v) + "</option>"; }).join(""); }
+  function crToolbar() {
+    var u = ui.creators;
+    var sorts = { newest: "Newest first", name: "Name A-Z", followers: "Most followers", complete: "Most complete data", stale: "Longest since contact" };
+    return '<div class="toolbar no-print"><input type="search" id="cr-q" placeholder="Search name, handle, city, tag" aria-label="Search creators" value="' + esc(u.q) + '">' +
+      '<select id="cr-status" data-change="cr-f" data-k="status" aria-label="Status"><option value="">All statuses</option><option value="onboarded"' + (u.status === "onboarded" ? " selected" : "") + '>Onboarded</option><option value="invited"' + (u.status === "invited" ? " selected" : "") + '>Invited</option></select>' +
+      '<select data-change="cr-f" data-k="city" aria-label="City">' + optList(distinct(function (c) { return c.city ? [c.city] : []; }), u.city, "All cities") + "</select>" +
+      '<select data-change="cr-f" data-k="niche" aria-label="Niche">' + optList(distinct(function (c) { return D.splitList(c.niche); }), u.niche, "All niches") + "</select>" +
+      '<select data-change="cr-f" data-k="tag" aria-label="Tag">' + optList(distinct(function (c) { return D.splitList(c.tags); }), u.tag, "All tags") + "</select>" +
+      '<select data-change="cr-f" data-k="vet" aria-label="Vetting"><option value="">Any vetting</option>' + ["proceed", "conditional", "drop"].map(function (v) { return '<option value="' + v + '"' + (u.vet === v ? " selected" : "") + ">" + titleCase(v) + "</option>"; }).join("") + "</select>" +
+      '<select data-change="cr-f" data-k="sort" aria-label="Sort">' + Object.keys(sorts).map(function (k) { return '<option value="' + k + '"' + (u.sort === k ? " selected" : "") + ">" + sorts[k] + "</option>"; }).join("") + "</select></div>";
+  }
+  function crFiltered() {
+    var u = ui.creators, q = D.lc(u.q);
+    var items = S.creators.filter(function (c) {
+      if (u.status && c.status !== u.status) return false;
+      if (u.city && D.lc(c.city) !== D.lc(u.city)) return false;
+      if (u.niche && D.splitList(c.niche).indexOf(D.lc(u.niche)) < 0) return false;
+      if (u.tag && D.splitList(c.tags).indexOf(D.lc(u.tag)) < 0) return false;
+      if (u.vet && c.vet !== u.vet) return false;
+      if (u.quality) {
+        if (u.quality === "unvetted") { if (c.vet) return false; }
+        else if (D.creatorIssues(c, S.creators).indexOf(u.quality) < 0) return false;
+      }
+      return !q || (D.lc(c.name) + " " + D.lc(c.handle) + " " + D.splitList(c.niche).join(" ") + " " + D.lc(c.city) + " " + D.splitList(c.tags).join(" ")).indexOf(q) >= 0;
+    });
+    var sorters = {
+      newest: function (a, b) { return String(b.createdAt || "").localeCompare(String(a.createdAt || "")); },
+      name: function (a, b) { return D.lc(a.name).localeCompare(D.lc(b.name)); },
+      followers: function (a, b) { return D.num(b.followers) - D.num(a.followers); },
+      complete: function (a, b) { return D.completeness(b) - D.completeness(a); },
+      stale: function (a, b) { return String(a.lastContact || "").localeCompare(String(b.lastContact || "")); }
+    };
+    return items.slice().sort(sorters[u.sort] || sorters.newest);
+  }
+  var PAGE = 50;
+  function inl(c, field, label) { var v = D.num(c[field]); return '<input class="inl" type="number" min="0" inputmode="numeric" data-change="inline" data-id="' + esc(c.id) + '" data-field="' + field + '" value="' + (v > 0 ? v : "") + '" placeholder="-" aria-label="' + label + " for " + esc(c.name) + '">'; }
   function renderCreatorList() {
     var el = $("#creator-list"); if (!el) return;
-    var q = D.lc(ui.creators.q);
-    var items = S.creators.filter(function (c) {
-      if (ui.creators.status && c.status !== ui.creators.status) return false;
-      return !q || (D.lc(c.name) + " " + D.lc(c.handle) + " " + D.splitList(c.niche).join(" ") + " " + D.lc(c.city)).indexOf(q) >= 0;
-    });
-    if (!items.length) { el.innerHTML = S.creators.length ? '<div class="empty"><h3>No creators match</h3></div>' : '<div class="empty"><h3>No creators yet</h3><p>Add a creator, import a CSV, or send them the join link.</p><div class="row" style="justify-content:center;margin-top:10px">' + loadSampleBtn() + '<button class="btn" data-act="creator-new">Add creator</button></div></div>'; return; }
-    var onb = S.creators.filter(function (c) { return c.status === "onboarded"; });
-    el.innerHTML = '<div class="tablewrap"><table><thead><tr><th>Creator</th><th>Niche · City</th><th>Followers</th><th>Avg views</th><th>Reel rate</th><th>Rate check</th><th>Checklist</th></tr></thead><tbody>' + items.map(function (c) {
-      var rc = D.rateCheck(c, onb), pr = D.checklistProgress(c);
-      var rb = rc.status === "high" ? '<span class="badge b-bad">High</span>' : rc.status === "low" ? '<span class="badge b-warm">Low</span>' : rc.status === "ok" ? '<span class="badge b-ok">In line</span>' : '<span class="badge b-muted">' + (rc.status === "few" ? "Need 3+ peers" : "Add data") + "</span>";
-      return '<tr><td><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + (c.status === "onboarded" ? '<span class="badge b-ok">Onboarded</span>' : '<span class="badge b-warm">Invited</span>') + "</div></td>" +
-        "<td>" + D.splitList(c.niche).map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + '<div class="small muted">' + esc(c.city) + "</div></td><td>" + D.fmtCompact(c.followers) + "</td><td>" + D.fmtCompact(c.avgViews) + "</td><td>" + D.fmtINR(c.rateReel) + "</td><td>" + rb + '</td><td style="min-width:110px"><div class="small">' + pr.done + "/" + pr.total + '</div><div class="progress"><i style="width:' + pr.pct + '%"></i></div></td></tr>';
-    }).join("") + "</tbody></table></div>";
+    var u = ui.creators;
+    if (!S.creators.length) { el.innerHTML = '<div class="empty"><h3>No creators yet</h3><p>Add a creator, import a CSV, or send them the join link.</p><div class="row" style="justify-content:center;margin-top:10px">' + loadSampleBtn() + '<button class="btn" data-act="creator-new">Add creator</button></div></div>'; return; }
+    // data health chips (counts over the whole roster)
+    var counts = {}; Object.keys(QUALITY).forEach(function (k) { counts[k] = 0; });
+    S.creators.forEach(function (c) { D.creatorIssues(c, S.creators).forEach(function (k) { counts[k]++; }); if (!c.vet) counts.unvetted++; });
+    var chips = '<div class="chips no-print" role="group" aria-label="Data health">' + '<button class="chip btn-chip' + (!u.quality ? " on" : "") + '" data-act="cr-quality" data-q="">All ' + S.creators.length + "</button>" +
+      Object.keys(QUALITY).filter(function (k) { return counts[k] > 0; }).map(function (k) { return '<button class="chip btn-chip' + (u.quality === k ? " on" : "") + '" data-act="cr-quality" data-q="' + k + '">' + QUALITY[k] + " " + counts[k] + "</button>"; }).join("") +
+      (counts.dup ? '<button class="btn sm" data-act="dedupe">Review duplicates</button>' : "") + "</div>";
+    var items = crFiltered(), total = items.length, pages = Math.max(1, Math.ceil(total / PAGE));
+    if (u.page > pages) u.page = pages; if (u.page < 1) u.page = 1;
+    var shown = items.slice((u.page - 1) * PAGE, u.page * PAGE);
+    var selIds = Object.keys(u.sel).filter(function (id) { return u.sel[id] && byId(S.creators, id); }), nsel = selIds.length;
+    var allSel = total > 0 && items.every(function (c) { return u.sel[c.id]; });
+    var bulk = nsel ? '<div class="bulk no-print" role="region" aria-label="Bulk actions"><b>' + nsel + ' selected</b>' +
+      '<select data-change="bk-status" aria-label="Set status"><option value="">Set status</option><option value="onboarded">Onboarded</option><option value="invited">Invited</option></select>' +
+      '<select data-change="bk-vet" aria-label="Set vetting"><option value="">Set vetting</option><option value="proceed">Proceed</option><option value="conditional">Conditional</option><option value="drop">Drop</option><option value="clear">Clear</option></select>' +
+      '<select data-change="bk-av" aria-label="Set availability"><option value="">Set availability</option><option value="available">Available</option><option value="busy">Busy</option><option value="clear">Clear</option></select>' +
+      '<input type="text" id="bk-tag" placeholder="tag name" aria-label="Tag name" style="width:120px"><button class="btn sm" data-act="bk-addtag">Add tag</button><button class="btn sm" data-act="bk-rmtag">Remove tag</button>' +
+      '<button class="btn sm" data-act="bk-contact">Mark contacted today</button><button class="btn sm" data-act="bk-export">Export selected</button><button class="btn sm danger" data-act="bk-del">Delete</button><button class="btn sm" data-act="bk-clear">Clear</button></div>' : "";
+    if (!total) { el.innerHTML = chips + bulk + '<div class="empty"><h3>No creators match</h3><p>Try clearing a filter.</p></div>'; return; }
+    var pager = pages > 1 ? '<div class="row no-print" style="justify-content:space-between;margin-top:10px"><span class="small muted">Showing ' + ((u.page - 1) * PAGE + 1) + "-" + Math.min(total, u.page * PAGE) + " of " + total + '</span><span class="row"><button class="btn sm" data-act="cr-page" data-p="' + (u.page - 1) + '"' + (u.page <= 1 ? " disabled" : "") + '>Previous</button><span class="small">Page ' + u.page + " / " + pages + '</span><button class="btn sm" data-act="cr-page" data-p="' + (u.page + 1) + '"' + (u.page >= pages ? " disabled" : "") + ">Next</button></span></div>" : '<div class="small muted" style="margin-top:8px">' + total + " creators</div>";
+    el.innerHTML = chips + bulk + '<div class="tablewrap"><table class="dbtable"><thead><tr><th style="width:32px"><input type="checkbox" data-change="cr-selall" aria-label="Select all ' + total + ' matching creators"' + (allSel ? " checked" : "") + '></th><th>Creator</th><th>Niche · City · Tags</th><th>Followers</th><th>Avg views</th><th>Reel rate</th><th>Data</th><th>Last contact</th></tr></thead><tbody>' + shown.map(function (c) {
+      var iss = D.creatorIssues(c, S.creators), pc = D.completeness(c);
+      var badges = (c.status === "onboarded" ? '<span class="badge b-ok">Onboarded</span>' : '<span class="badge b-warm">Invited</span>') +
+        (iss.indexOf("minor") >= 0 ? ' <span class="badge b-bad">Minor</span>' : "") + (iss.indexOf("dup") >= 0 ? ' <span class="badge b-warm">Duplicate?</span>' : "") +
+        (c.vet ? ' <span class="badge ' + (c.vet === "proceed" ? "b-ok" : c.vet === "drop" ? "b-bad" : "b-warm") + '">' + titleCase(c.vet) + "</span>" : "") + (c.availability === "busy" ? ' <span class="badge b-muted">Busy</span>' : "");
+      return '<tr><td><input type="checkbox" data-change="cr-sel" data-id="' + esc(c.id) + '" aria-label="Select ' + esc(c.name) + '"' + (u.sel[c.id] ? " checked" : "") + '></td><td><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + badges + "</div></td>" +
+        "<td>" + D.splitList(c.niche).map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + '<div class="small muted">' + esc(c.city) + "</div>" + D.splitList(c.tags).map(function (n) { return '<span class="chip plain">#' + esc(n) + "</span>"; }).join("") + "</td><td>" + inl(c, "followers", "Followers") + "</td><td>" + inl(c, "avgViews", "Average views") + "</td><td>" + inl(c, "rateReel", "Reel rate") +
+        '</td><td style="min-width:90px"><div class="small">' + pc + '%</div><div class="progress"><i style="width:' + pc + '%"></i></div></td><td class="small">' + (c.lastContact ? esc(fmtDate(c.lastContact)) : '<span class="muted">never</span>') + "</td></tr>";
+    }).join("") + "</tbody></table></div>" + pager;
+  }
+  function creatorsCSV(list) {
+    return D.toCSV(list.map(function (c) { return Object.assign({}, c, { niche: (c.niche || []).join(";"), languages: (c.languages || []).join(";"), tags: (c.tags || []).join(";"), pastBrands: (c.pastBrands || []).join(";") }); }),
+      ["name", "handle", "niche", "city", "languages", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "email", "phone", "status", "tags", "vet", "availability", "pastBrands", "lastContact", "notes"]);
+  }
+  function selectedCreators() { return S.creators.filter(function (c) { return ui.creators.sel[c.id]; }); }
+  function dedupeModal() {
+    var groups = D.findDuplicates(S.creators);
+    if (!groups.length) { toast("No duplicates found"); return; }
+    openModal('<h2>Possible duplicates</h2><p class="small muted">These creators share a phone number or email. They may be one person with two accounts, or a shared contact. Merge keeps the first one and fills its gaps from the second.</p>' + groups.map(function (g) {
+      return '<div class="card" style="margin-bottom:10px">' + g.map(function (c) { return "<div><b>" + esc(c.name) + "</b> " + handleLink(c.handle) + ' <span class="small muted">' + esc(c.city) + " · " + D.fmtCompact(c.followers) + " followers</span></div>"; }).join("") +
+        g.slice(1).map(function (c) { return '<button class="btn sm" style="margin-top:8px" data-act="merge" data-keep="' + esc(g[0].id) + '" data-id="' + esc(c.id) + '">Merge @' + esc(c.handle) + " into @" + esc(g[0].handle) + "</button> "; }).join("") + "</div>";
+    }).join("") + '<div class="foot"><button class="btn" data-act="close">Close</button></div>');
   }
   function creatorFields(c) {
     c = c || {};
@@ -423,12 +502,14 @@
   }
   function readCreator(form) {
     var f = new FormData(form);
-    return {
+    var base = {
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").trim().replace(/^@/, ""), niche: D.splitList(f.get("niche")), city: String(f.get("city") || "").trim(),
       languages: D.splitList(f.get("languages")), followers: D.num(f.get("followers")), avgViews: D.num(f.get("avgViews")), avgEngagements: D.num(f.get("avgEngagements")),
       rateReel: D.num(f.get("rateReel")), rateStory: D.num(f.get("rateStory")), rateStatic: Math.round(D.num(f.get("rateReel")) * 0.6),
       email: String(f.get("email") || "").trim(), phone: String(f.get("phone") || "").trim(), notes: f.get("notes") !== null ? f.get("notes") : undefined, status: f.get("status") || undefined
-    };
+    }, extra = {};
+    if (f.get("tags") !== null) { extra.tags = D.splitList(f.get("tags")); extra.pastBrands = D.splitList(f.get("pastBrands")); extra.vet = String(f.get("vet") || ""); extra.availability = String(f.get("availability") || ""); }
+    return Object.assign(base, extra);
   }
   function creatorModal() {
     openModal('<h2>Add creator</h2><form id="creator-new-form" novalidate><div id="form-errs"></div>' + creatorFields() + '<div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save creator</button></div></form>');
@@ -444,7 +525,11 @@
     var h = '<div class="page-head no-print"><div><h1>' + esc(c.name) + sampleBadge(c) + "</h1><p>" + handleLink(c.handle) + " · " + (c.status === "onboarded" ? "Onboarded" : "Invited, not yet onboarded") + '</p></div><div class="row"><a class="btn" href="#/creators">Back</a><button class="btn danger" data-act="creator-del" data-id="' + esc(c.id) + '">Delete</button></div></div>';
     h += '<div class="split"><div class="no-print"><form id="creator-edit-form" data-id="' + esc(c.id) + '" class="card" novalidate><h2>Details</h2><div id="form-errs"></div>' + creatorFields(c) +
       '<div class="field"><label class="f" for="cf-status">Status</label><select id="cf-status" name="status"><option value="invited"' + (c.status === "invited" ? " selected" : "") + '>Invited</option><option value="onboarded"' + (c.status === "onboarded" ? " selected" : "") + '>Onboarded</option></select></div>' +
+      '<h3 style="margin-top:6px">Agency tracking</h3><div class="fgrid"><div class="field"><label class="f" for="cf-tags">Tags (comma separated)</label><input type="text" id="cf-tags" name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="top, jabalpur-food"></div><div class="field"><label class="f" for="cf-past">Past brand partners (comma separated)</label><input type="text" id="cf-past" name="pastBrands" value="' + esc((c.pastBrands || []).join(", ")) + '" placeholder="used to flag competitor conflicts"></div>' +
+      '<div class="field"><label class="f" for="cf-vet">Vetting decision</label><select id="cf-vet" name="vet"><option value="">Not vetted</option>' + ["proceed", "conditional", "drop"].map(function (v) { return '<option value="' + v + '"' + (c.vet === v ? " selected" : "") + ">" + titleCase(v) + "</option>"; }).join("") + '</select></div><div class="field"><label class="f" for="cf-av">Availability</label><select id="cf-av" name="availability"><option value="">Not set</option><option value="available"' + (c.availability === "available" ? " selected" : "") + '>Available</option><option value="busy"' + (c.availability === "busy" ? " selected" : "") + ">Busy</option></select></div></div>" +
+      '<div class="hint">Vetting: check identity, audience quality (comments, follower growth), recent content and sponsored-post disclosure, then record proceed, conditional or drop. Re-check before each new campaign.</div>' +
       '<div class="field"><label class="f" for="cf-notes">Notes</label><textarea id="cf-notes" name="notes">' + esc(c.notes) + '</textarea></div><button class="btn primary" type="submit">Save changes</button></form>' +
+      '<div class="card" style="margin-top:16px"><h2>Contact log</h2><div class="row"><input type="text" id="cl-note" placeholder="Called, shared brief, waiting for rates" aria-label="Contact note"><button class="btn primary" data-act="creator-log" data-id="' + esc(c.id) + '">Add</button></div>' + ((c.log || []).length ? '<ul class="loglist">' + (c.log || []).slice(-10).reverse().map(function (x) { return "<li><span class=\"small muted\">" + esc(fmtDate(x.date)) + "</span> " + esc(x.note) + "</li>"; }).join("") + "</ul>" : '<p class="small muted">No contact logged yet.</p>') + "</div>" +
       '<div class="card" style="margin-top:16px"><h2>Onboarding checklist</h2><div class="progress" style="margin-bottom:10px"><i style="width:' + pr.pct + '%"></i></div>' + D.CHECKLIST.map(function (i) {
         return '<label class="check" style="margin-bottom:8px"><input type="checkbox" data-change="check" data-id="' + esc(c.id) + '" data-key="' + i.key + '"' + (c.checklist[i.key] ? " checked" : "") + "> " + esc(i.label) + "</label>";
       }).join("") + '<p class="hint">This tracks what you have collected. Keep sensitive numbers in your own secure system, not here.</p></div>' +
@@ -546,7 +631,7 @@
   function lockNow(note) {
     S = null; vaultKey = null; vaultMeta = null; saveChain = Promise.resolve(); clearTimeout(idleTimer);
     lastPitch = null; campaignCurrent = null;
-    ui.radar = { q: "", cat: "", pri: "" }; ui.creators = { q: "", status: "" }; ui.pitch = { brandId: "", band: "", fee: null, goal: "", picks: {} };
+    ui.radar = { q: "", cat: "", pri: "" }; ui.creators = crInit(); ui.pitch = pitchInit();
     $("#modal-root").innerHTML = ""; $("#toast-root").innerHTML = ""; $("#main").innerHTML = ""; $("#sidebar").innerHTML = "";
     gateNote = note || "Locked."; render();
   }
@@ -697,6 +782,20 @@
       case "pitch-copy": if (lastPitch) copyText(lastPitch.text, "Pitch copied"); break;
       case "pitch-sent": { var pb = byId(S.brands, ui.pitch.brandId); if (pb) { if (pb.stage === "lead") { markPitched(pb, "Pitch with creator plan sent."); toast("Marked as pitched. Follow-up in 4 days."); } else toast("This brand is already past the Lead stage."); } break; }
       case "creator-new": creatorModal(); break;
+      case "cr-quality": ui.creators.quality = t.getAttribute("data-q") || ""; ui.creators.page = 1; renderCreatorList(); break;
+      case "cr-page": ui.creators.page = parseInt(t.getAttribute("data-p"), 10) || 1; renderCreatorList(); window.scrollTo(0, 0); break;
+      case "dedupe": dedupeModal(); break;
+      case "merge": { var keep = byId(S.creators, t.getAttribute("data-keep")), drop = byId(S.creators, id); if (keep && drop) { var merged = D.mergeCreators(keep, drop); Object.assign(keep, merged); S.creators = S.creators.filter(function (x) { return x.id !== drop.id; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.map(function (x) { return x === drop.id ? keep.id : x; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }); }); delete ui.creators.sel[drop.id]; save(); closeModal(); render(); toast("Merged. Check the creator's profile."); } break; }
+      case "creator-log": { var cc = byId(S.creators, id), note = String(($("#cl-note") || {}).value || "").trim(); if (!cc) break; if (!note) { toast("Write a short note first.", true); break; } cc.log = (cc.log || []).concat([{ date: today(), type: "note", note: note }]); cc.lastContact = today(); save(); render(); break; }
+      case "bk-clear": ui.creators.sel = {}; renderCreatorList(); break;
+      case "bk-addtag": case "bk-rmtag": {
+        var tg = D.lc(String(($("#bk-tag") || {}).value || "").replace(/^#/, "").trim()); if (!tg) { toast("Type a tag name first.", true); break; }
+        var sc = selectedCreators(); sc.forEach(function (c) { var cur = D.splitList(c.tags); c.tags = act === "bk-addtag" ? (cur.indexOf(tg) < 0 ? cur.concat([tg]) : cur) : cur.filter(function (x) { return x !== tg; }); });
+        save(); render(); toast((act === "bk-addtag" ? "Tagged " : "Removed tag from ") + sc.length + " creators"); break;
+      }
+      case "bk-contact": { var sc2 = selectedCreators(); sc2.forEach(function (c) { c.lastContact = today(); }); save(); render(); toast("Marked " + sc2.length + " as contacted today"); break; }
+      case "bk-export": { var sc3 = selectedCreators(); download("creators-selected.csv", creatorsCSV(sc3), "text/csv"); toast("Exported " + sc3.length + " creators (not encrypted)"); break; }
+      case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; confirmBox("Delete " + sc4.length + " creators? This cannot be undone.", "Delete", function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); }, true); break; }
       case "creator-del": { var c = byId(S.creators, id); if (c) confirmBox('Delete "' + c.name + '"?', "Delete", function () { S.creators = S.creators.filter(function (x) { return x.id !== id; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return x !== id; }); }); save(); location.hash = "#/creators"; toast("Creator deleted"); }, true); break; }
       case "kit-copy": { var kc = byId(S.creators, id); if (kc) copyText(kitText(kc), "Media kit text copied"); break; }
       case "copy-join": copyText($("#join-link").value, "Join link copied"); break;
@@ -705,7 +804,7 @@
       case "import-creators": $("#file-creators").click(); break;
       case "import-cityxo": $("#file-cityxo").click(); break;
       case "import-brands": $("#file-brands").click(); break;
-      case "export-creators": download("creators.csv", D.toCSV(S.creators.map(function (c) { return Object.assign({}, c, { niche: (c.niche || []).join(";"), languages: (c.languages || []).join(";") }); }), ["name", "handle", "niche", "city", "languages", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "email", "phone", "status"]), "text/csv"); break;
+      case "export-creators": download("creators.csv", creatorsCSV(S.creators), "text/csv"); break;
       case "export-brands": download("brands.csv", D.toCSV(S.brands.map(function (x) { return Object.assign({}, x, { contactName: x.contact.name, contactEmail: x.contact.email }); }), ["name", "handle", "category", "city", "budgetBand", "contactName", "contactEmail", "stage", "lastTouch", "nextFollowUp", "notes"]), "text/csv"); break;
     }
   });
@@ -716,7 +815,16 @@
     if (ch === "autolock") { S.settings.autoLockMin = D.num(t.value, 15); save(); armIdle(); toast("Auto-lock set to " + t.value + " minutes"); return; }
     if (t.id === "radar-cat") { ui.radar.cat = t.value; renderRadarList(); return; }
     if (t.id === "radar-pri") { ui.radar.pri = t.value; renderRadarList(); return; }
-    if (t.id === "cr-status") { ui.creators.status = t.value; renderCreatorList(); return; }
+    if (ch === "cr-f") { ui.creators[t.getAttribute("data-k")] = t.value; ui.creators.page = 1; renderCreatorList(); return; }
+    if (ch === "cr-sel") { ui.creators.sel[t.getAttribute("data-id")] = t.checked; renderCreatorList(); return; }
+    if (ch === "cr-selall") { crFiltered().forEach(function (c) { ui.creators.sel[c.id] = t.checked; }); renderCreatorList(); return; }
+    if (ch === "inline") { var ic = byId(S.creators, t.getAttribute("data-id")), fld = t.getAttribute("data-field"); if (ic) { ic[fld] = Math.max(0, D.num(t.value, 0)); if (fld === "rateReel") ic.rateStatic = Math.round(ic.rateReel * 0.6); save(); t.classList.add("saved"); var pc = t.closest("tr") && t.closest("tr").querySelector(".progress i"); if (pc) pc.style.width = D.completeness(ic) + "%"; } return; }
+    if (ch === "bk-status" || ch === "bk-vet" || ch === "bk-av") {
+      if (!t.value) return; var sc = selectedCreators();
+      sc.forEach(function (c) { if (ch === "bk-status") c.status = t.value; else if (ch === "bk-vet") c.vet = t.value === "clear" ? "" : t.value; else c.availability = t.value === "clear" ? "" : t.value; });
+      save(); render(); toast("Updated " + sc.length + " creators"); return;
+    }
+    if (ch === "pitch-filter") { var pf = ui.pitch.f, k = t.getAttribute("data-k"); pf[k] = t.type === "checkbox" ? t.checked : t.value; ui.pitch.picks = null; render(); return; }
     if (ch === "stage") { var b = byId(S.brands, t.getAttribute("data-id")); if (b) moveStage(b, t.value); return; }
     if (ch === "pitch-brand") { ui.pitch.brandId = t.value; ui.pitch.picks = null; ui.pitch.band = ""; render(); return; }
     if (ch === "pitch-band") { ui.pitch.band = t.value; ui.pitch.picks = null; render(); return; }
@@ -748,9 +856,9 @@
     } else if (f.id === "creator-new-form") {
       var o = readCreator(f), errs = D.validateCreator(o); if (errs.length) return showErrs(errs);
       if (S.creators.some(function (x) { return D.lc(x.handle) === D.lc(o.handle); })) return showErrs(["@" + o.handle + " is already in your roster."]);
-      S.creators.push(Object.assign({ id: D.uid("cr"), status: "onboarded", checklist: {}, createdAt: today(), notes: "" }, o, { notes: "", status: "onboarded" })); save(); closeModal(); render(); toast("Creator added");
+      S.creators.push(Object.assign({ id: D.uid("cr"), status: "onboarded", checklist: {}, createdAt: today(), notes: "", tags: [], pastBrands: [], vet: "", availability: "", lastContact: "", log: [] }, o, { notes: "", status: "onboarded" })); save(); closeModal(); render(); toast("Creator added");
     } else if (f.id === "creator-edit-form") {
-      var c = byId(S.creators, f.getAttribute("data-id")), o2 = readCreator(f), e2 = D.validateCreator(o2); if (!c) return; if (e2.length) return showErrs(e2);
+      var c = byId(S.creators, f.getAttribute("data-id")), o2 = readCreator(f), e2 = D.validateCreator(o2, { allowNoStats: true }); if (!c) return; if (e2.length) return showErrs(e2);
       if (S.creators.some(function (x) { return x.id !== c.id && D.lc(x.handle) === D.lc(o2.handle); })) return showErrs(["@" + o2.handle + " is already in your roster."]);
       Object.assign(c, o2); save(); render(); toast("Saved");
     } else if (f.id === "agency-form") {
