@@ -385,7 +385,8 @@
   }
 
   /* ------------------------------------------------------------ CSV */
-  function parseCSV(text) {
+  function parseCSV(text, delim) {
+    delim = delim || ",";
     var rows = [], row = [], field = "", inQ = false, i = 0;
     text = String(text || "").replace(/^﻿/, "");
     while (i < text.length) {
@@ -394,7 +395,7 @@
         if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
         else field += ch;
       } else if (ch === '"') inQ = true;
-      else if (ch === ",") { row.push(field); field = ""; }
+      else if (ch === delim) { row.push(field); field = ""; }
       else if (ch === "\n" || ch === "\r") {
         if (ch === "\r" && text[i + 1] === "\n") i++;
         row.push(field); field = "";
@@ -428,6 +429,60 @@
       rateReel: num(r.rate_reel || r.reel_rate), rateStory: num(r.rate_story || r.story_rate), rateStatic: num(r.rate_static),
       email: r.email || "", phone: r.phone || "", status: "onboarded", checklist: {}, notes: r.notes || "", createdAt: todayISO()
     };
+  }
+
+
+  /* ------------------------------------------------------------ CITY XO sign-up export (cityxo.com form -> Excel/CSV/TSV) */
+  function titleCase(s) { return String(s || "").toLowerCase().replace(/(^|[\s,])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
+  function fixName(n) {
+    return String(n || "").replace(/\s+/g, " ").trim().split(" ").map(function (w) {
+      return (w === w.toLowerCase() || (w.length > 1 && w === w.toUpperCase())) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
+    }).join(" ");
+  }
+  function cityXOAge(dobText) {
+    var m = /\(age (\d+)\)/.exec(String(dobText || "")); if (!m) return null;
+    var a = +m[1]; return (a < 10 || a > 80) ? null : a;   // 0 and 114 etc. are form junk, not ages
+  }
+  function parseCityXO(text) {
+    text = String(text || "").replace(/^\uFEFF/, "");
+    var first = text.split(/\r?\n/)[0] || "";
+    var delim = first.indexOf("\t") >= 0 ? "\t" : ",";
+    var rows = parseCSV(text, delim);
+    var out = { creators: [], tests: 0, merged: 0, minors: 0, noAge: 0, badEmail: 0, samePhone: 0, total: rows.length, ok: true };
+    if (!rows.length || !("instagram_username" in rows[0]) || !("full_name" in rows[0])) { out.ok = false; return out; }
+    var groups = {}, order = [];
+    rows.forEach(function (r) {
+      var h = String(r.instagram_username || "").replace(/^@/, "").trim(), nm = r.full_name || "";
+      if (!h || !nm) return;
+      if (/(^|[^a-z])test/i.test(nm) || /^test/i.test(h) || /^(fddd|dddd)$/i.test(nm)) { out.tests++; return; }
+      var k = h.toLowerCase(); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(r);
+    });
+    var phones = {};
+    order.forEach(function (k) { var p = groups[k][groups[k].length - 1].whatsapp_number; phones[p] = (phones[p] || 0) + 1; });
+    order.forEach(function (k) {
+      var g = groups[k], L = g[g.length - 1], notes = [];
+      var ages = g.map(function (r) { return cityXOAge(r.date_of_birth); }).filter(function (a) { return a !== null; });
+      var age = ages.length ? ages[ages.length - 1] : null, minor = ages.some(function (a) { return a < 18; });
+      var email = String(L.email_id || "").trim().toLowerCase(), emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && !/gamail\.com$/.test(email);
+      notes.push("Signed up via CITY XO " + String(L["submitted_(ist)"] || "").replace(/ IST$/, "") + ". Contact consent given.");
+      if (L.gender) notes.push("Gender: " + L.gender + ".");
+      notes.push(age !== null ? "Age: " + age + "." : "Age: unknown (date of birth in the form looks invalid).");
+      if (minor) { notes.push("MINOR: do not pitch to brands or contact without a parent/guardian's consent."); out.minors++; }
+      else if (age === null) out.noAge++;
+      if (!emailOk) { notes.push("Check email: looks mistyped."); out.badEmail++; }
+      if (phones[L.whatsapp_number] > 1) { notes.push("Same WhatsApp number as another sign-up; possible duplicate or second account."); out.samePhone++; }
+      if (g.length > 1) { notes.push("Submitted the form " + g.length + " times; latest answers kept."); out.merged += g.length - 1; }
+      notes.push("Followers, views and rates not provided yet.");
+      var cat = String(L.content_category || "").toLowerCase();
+      out.creators.push({
+        id: uid("cr"), name: fixName(L.full_name), handle: String(L.instagram_username).replace(/^@/, "").trim(),
+        niche: cat && cat !== "other" ? [cat] : [], city: titleCase(String(L.city || "").replace(/,?\s*MP$/i, "").trim()),
+        languages: splitList(String(L.languages || "").toLowerCase()), followers: 0, avgViews: 0, avgEngagements: 0, rateReel: 0, rateStory: 0, rateStatic: 0,
+        email: emailOk ? email : String(L.email_id || ""), phone: L.whatsapp_number || "", status: "invited", checklist: {}, notes: notes.join(" "),
+        createdAt: todayISO(), source: "cityxo.com", leadId: L.lead_id || "", minor: minor
+      });
+    });
+    return out;
   }
 
   function brandFromRow(r) {
@@ -481,7 +536,7 @@
   }
 
   return {
-    STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
+    parseCityXO: parseCityXO, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
     num: num, lc: lc, splitList: splitList, median: median, daysBetween: daysBetween, todayISO: todayISO, addDays: addDays,
     fmtINR: fmtINR, fmtCompact: fmtCompact, uid: uid,
     signalScore: signalScore, creatorFit: creatorFit, engagementRate: engagementRate, matchCreators: matchCreators, leadPriority: leadPriority,

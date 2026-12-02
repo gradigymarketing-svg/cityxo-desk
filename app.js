@@ -389,11 +389,11 @@
   function viewCreators() {
     var link = location.origin && location.origin !== "null" && S.keys ? location.origin + location.pathname + "#/join?k=" + V.pubToParam(S.keys.pub) + (S.agency.name ? "&a=" + encodeURIComponent(S.agency.name) : "") : "";
     return '<div class="page-head"><div><h1>Creators</h1><p>Your roster. Send the join link to a creator, they fill the form and send back a code, and you paste it here. No accounts, no server.</p></div>' +
-      '<div class="row no-print"><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
+      '<div class="row no-print"><button class="btn" data-act="import-cityxo">Import CITY XO export</button><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
       '<div class="card no-print" style="margin-bottom:16px"><h2>Onboard a creator</h2><div class="split"><div><label class="f">1. Send this link</label>' + (link ? '<div class="row"><input type="text" readonly value="' + esc(link) + '" id="join-link" aria-label="Join link"><button class="btn" data-act="copy-join">Copy</button></div>' : '<p class="small muted">Open dealdesk from its web address (GitHub Pages) to get a shareable join link.</p>') +
       '<div class="hint">The creator fills a form on their phone and gets an encrypted code that only your workspace can open.</div></div><div><label class="f" for="join-code">2. Paste the code they send back</label><div class="row"><input type="text" id="join-code" placeholder="DD1...."><button class="btn primary" data-act="import-code">Add to roster</button></div></div></div></div>' +
       '<div class="toolbar no-print"><input type="search" id="cr-q" placeholder="Search creators" aria-label="Search creators" value="' + esc(ui.creators.q) + '"><select id="cr-status" aria-label="Status"><option value="">All statuses</option><option value="onboarded"' + (ui.creators.status === "onboarded" ? " selected" : "") + '>Onboarded</option><option value="invited"' + (ui.creators.status === "invited" ? " selected" : "") + '>Invited</option></select></div>' +
-      '<div id="creator-list"></div><input type="file" id="file-creators" accept=".csv,text/csv" hidden>';
+      '<div id="creator-list"></div><input type="file" id="file-creators" accept=".csv,text/csv" hidden><input type="file" id="file-cityxo" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values" hidden>';
   }
   function renderCreatorList() {
     var el = $("#creator-list"); if (!el) return;
@@ -703,6 +703,7 @@
       case "copy-join-out": copyText($("#join-out").value, "Code copied"); break;
       case "import-code": importCode(); break;
       case "import-creators": $("#file-creators").click(); break;
+      case "import-cityxo": $("#file-cityxo").click(); break;
       case "import-brands": $("#file-brands").click(); break;
       case "export-creators": download("creators.csv", D.toCSV(S.creators.map(function (c) { return Object.assign({}, c, { niche: (c.niche || []).join(";"), languages: (c.languages || []).join(";") }); }), ["name", "handle", "niche", "city", "languages", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "email", "phone", "status"]), "text/csv"); break;
       case "export-brands": download("brands.csv", D.toCSV(S.brands.map(function (x) { return Object.assign({}, x, { contactName: x.contact.name, contactEmail: x.contact.email }); }), ["name", "handle", "category", "city", "budgetBand", "contactName", "contactEmail", "stage", "lastTouch", "nextFollowUp", "notes"]), "text/csv"); break;
@@ -720,7 +721,7 @@
     if (ch === "pitch-brand") { ui.pitch.brandId = t.value; ui.pitch.picks = null; ui.pitch.band = ""; render(); return; }
     if (ch === "pitch-band") { ui.pitch.band = t.value; ui.pitch.picks = null; render(); return; }
     if (ch === "check") { var c = byId(S.creators, t.getAttribute("data-id")); if (c) { c.checklist[t.getAttribute("data-key")] = t.checked; save(); render(); } return; }
-    if (t.id === "file-creators" || t.id === "file-brands" || t.id === "file-vault") { importFile(t); return; }
+    if (t.id === "file-creators" || t.id === "file-cityxo" || t.id === "file-brands" || t.id === "file-vault") { importFile(t); return; }
   });
   document.addEventListener("input", function (e) {
     var t = e.target;
@@ -815,6 +816,13 @@
         if (input.id === "file-vault") {
           V.parseEnvelope(rd.result); pendingRestore = rd.result;
           openModal('<h2>Restore encrypted backup</h2><form id="restore-form" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="rs-pass">Passphrase of this backup</label><input type="password" id="rs-pass" autocomplete="current-password"></div><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Open backup</button></div></form>');
+        } else if (input.id === "file-cityxo") {
+          var cx = D.parseCityXO(rd.result);
+          if (!cx.ok) throw new Error("This does not look like a CITY XO export. Save the Excel sheet as CSV and try again.");
+          var fresh = cx.creators.filter(function (c) { return !S.creators.some(function (x) { return D.lc(x.handle) === D.lc(c.handle); }); });
+          fresh.forEach(function (c) { S.creators.push(c); });
+          save(); render();
+          toast("Added " + fresh.length + " new creators. " + (cx.creators.length - fresh.length) + " already in the roster, " + cx.tests + " test rows skipped, " + cx.minors + " minors flagged.");
         } else if (input.id === "file-creators") {
           var rows = D.parseCSV(rd.result), added = 0, skipped = [];
           rows.forEach(function (r, i) {
