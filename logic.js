@@ -676,6 +676,8 @@
       if (!x.usage || x.usage === "none") out.push({ id: id, level: "warn", text: "Usage rights not agreed" });
       if (x.usage && x.usage !== "none" && x.usage !== "organic" && x.usageEnd && x.usageEnd < today) out.push({ id: id, level: "bad", text: "Usage rights ended " + x.usageEnd + "; stop reusing the content" });
       else if (x.usageEnd && x.usageEnd >= today && daysBetween(today, x.usageEnd) <= 30) out.push({ id: id, level: "warn", text: "Usage rights end " + x.usageEnd });
+      if (x.usage === "paid" && !String(x.adCode || "").trim()) out.push({ id: id, level: "warn", text: "Paid ads agreed but no partnership ad code saved" });
+      if (x.payDue && x.payDue < today && !x.balancePaid && num(x.fee) > 0 && dealStage(x) !== "briefed") out.push({ id: id, level: "bad", text: "Payment overdue since " + x.payDue });
     });
     return out;
   }
@@ -687,6 +689,88 @@
       codeUses += num(x.codeUses);
     });
     return { fee: fee, paid: Math.round(paid), due: Math.round(fee - paid), codeUses: codeUses };
+  }
+  /* Execution: stages, deadlines, tracking kit, payout, results checks, backups. */
+  var DEAL_STAGES = [["briefed", "Briefed"], ["draft", "Draft in"], ["changes", "Changes asked"], ["approved", "Approved"], ["posted", "Posted"]];
+  function dealStage(x) {
+    x = x || {};
+    if (x.stage && DEAL_STAGES.some(function (s) { return s[0] === x.stage; })) return x.stage;
+    return x.posted ? "posted" : x.approved ? "approved" : "briefed";
+  }
+  function syncStage(x) { x.stage = dealStage(x); x.approved = x.stage === "approved" || x.stage === "posted"; x.posted = x.stage === "posted"; return x; }
+  /* What is late or waiting, per creator. Paused deals are listed once and never nagged. */
+  function deliveryIssues(cp, today) {
+    today = today || todayISO();
+    var out = [], d = cp.deals || {};
+    (cp.creatorIds || []).forEach(function (id) {
+      var x = d[id] || {}, st = dealStage(x);
+      if (st === "posted") return;
+      if (x.paused) { out.push({ id: id, kind: "pause", level: "warn", text: "Paused" + (x.pauseReason ? ": " + x.pauseReason : "") + ". Set a new date when it resumes." }); return; }
+      if ((st === "briefed" || st === "changes") && x.draftDue && x.draftDue < today) out.push({ id: id, kind: "draft", level: "bad", days: daysBetween(x.draftDue, today), text: (st === "changes" ? "Revised draft" : "Draft") + " overdue by " + daysBetween(x.draftDue, today) + " day" + (daysBetween(x.draftDue, today) === 1 ? "" : "s") });
+      if (x.postDue && x.postDue < today) out.push({ id: id, kind: "post", level: "bad", days: daysBetween(x.postDue, today), text: "Post overdue by " + daysBetween(x.postDue, today) + " day" + (daysBetween(x.postDue, today) === 1 ? "" : "s") });
+      if (st === "draft") out.push({ id: id, kind: "review", level: "warn", text: x.clientOk ? "Draft in, client has approved it. Tell the creator." : "Draft in, waiting for your review" + (cp.clientReview ? " and the client's" : "") });
+      if (num(x.rounds) >= 3) out.push({ id: id, kind: "rounds", level: "warn", text: num(x.rounds) + " revision rounds so far. Agree what is final." });
+    });
+    return out;
+  }
+  function slugify(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
+  /* One link and one code per creator, with the attribution rules stated up front. */
+  function trackingKit(cp, creator, x) {
+    x = x || {};
+    var base = String(cp.baseUrl || "").trim(), link = "";
+    if (/^https?:\/\//i.test(base)) {
+      var q = "utm_source=instagram&utm_medium=influencer&utm_campaign=" + encodeURIComponent(slugify(cp.title) || "campaign") + "&utm_content=" + encodeURIComponent(slugify(creator && (creator.handle || creator.name)) || "creator");
+      link = base + (base.indexOf("?") >= 0 ? "&" : "?") + q;
+    }
+    var code = String(x.code || "").trim();
+    return { link: link, code: code, rule: attributionRule(cp) };
+  }
+  function attributionRule(cp) {
+    var w = num(cp.window) || 14;
+    return "A sale counts for a creator if their link was clicked or their code was used within " + w + " days of the post. If a link and a code point to different creators, " + (cp.tieBreaker === "link" ? "the link wins." : "the code wins.");
+  }
+  /* Money: TDS is on the fee before GST. Rates are whatever you set; nothing is assumed. */
+  function payout(x) {
+    x = x || {};
+    var fee = num(x.fee), tds = Math.round(fee * num(x.tdsPct) / 100), gst = x.gst ? Math.round(fee * 0.18) : 0;
+    return { fee: fee, tds: tds, gst: gst, invoiced: fee + gst, net: fee + gst - tds, invoice: String(x.invoiceNo || "") };
+  }
+  function payoutTotals(cp) {
+    var t = { fee: 0, tds: 0, gst: 0, net: 0 };
+    (cp.creatorIds || []).forEach(function (id) { var p = payout((cp.deals || {})[id]); t.fee += p.fee; t.tds += p.tds; t.gst += p.gst; t.net += p.net; });
+    return t;
+  }
+  /* A results check is due 7 and 30 days after each post, until ticked off. */
+  var CHECK_DAYS = [7, 30];
+  function resultChecks(campaigns, today) {
+    today = today || todayISO();
+    var out = [];
+    (campaigns || []).forEach(function (cp) {
+      (cp.creatorIds || []).forEach(function (id) {
+        var x = (cp.deals || {})[id] || {}; if (!x.postedOn) return;
+        CHECK_DAYS.forEach(function (n) { var due = addDays(x.postedOn, n); if (due <= today && !x["checked" + n]) out.push({ cp: cp, id: id, day: n, due: due }); });
+      });
+    });
+    return out.sort(function (a, b) { return a.due < b.due ? -1 : 1; });
+  }
+  /* Swap a creator for the first backup. Returns the new id, or "" when there is no backup. */
+  function swapCreator(cp, fromId, toId) {
+    var bk = (cp.backupIds || []).filter(function (id) { return id !== fromId && (cp.creatorIds || []).indexOf(id) < 0; });
+    toId = toId || bk[0]; if (!toId) return "";
+    cp.creatorIds = (cp.creatorIds || []).map(function (id) { return id === fromId ? toId : id; });
+    cp.backupIds = (cp.backupIds || []).filter(function (id) { return id !== toId; });
+    if (cp.deals && cp.deals[fromId]) { cp.deals[toId] = cp.deals[toId] || { fee: cp.deals[fromId].fee, usage: cp.deals[fromId].usage, usageEnd: cp.deals[fromId].usageEnd, draftDue: cp.deals[fromId].draftDue, postDue: cp.deals[fromId].postDue }; delete cp.deals[fromId]; }
+    return toId;
+  }
+  function nudgeText(kind, c, cp, brandName, agency) {
+    var first = String((c && c.name) || "").split(" ")[0] || "there", who = agency && agency.owner ? agency.owner : "", camp = (brandName ? brandName + " " : "") + (cp.title || "campaign");
+    var x = ((cp.deals || {})[c && c.id]) || {};
+    var body = { draft: "the draft for " + camp + " was due" + (x.draftDue ? " on " + x.draftDue : "") + ". Could you send it today, or tell me the new date?",
+      post: "the post for " + camp + " was due" + (x.postDue ? " on " + x.postDue : "") + ". Please share when it will go live. Remember the paid partnership label and your link or code.",
+      changes: "thanks for the draft for " + camp + ". The brand has a few changes. I will send them in a list. Could you send a revised draft by " + (x.draftDue || "the date we agreed") + "?",
+      approved: "your draft for " + camp + " is approved. You can post it" + (x.postDue ? " by " + x.postDue : "") + ". Please use the paid partnership label and send me the link once it is live.",
+      paid: "payment for " + camp + " has been sent" + (x.invoiceNo ? " against invoice " + x.invoiceNo : "") + ". Please confirm when it reaches you." }[kind] || "";
+    return body ? "Hi " + first + ", " + body + (who ? "\n\n" + who : "") : "";
   }
   /* After a campaign: a report is due 14 days after it ends, a renewal talk 7 days after the report goes out. */
   function afterCampaign(campaigns, today) {
@@ -1032,7 +1116,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });

@@ -121,3 +121,17 @@ Fork or upload this repo, then in **Settings → Pages** choose "Deploy from a b
 ## Licence
 
 MIT.
+
+## Campaign execution
+
+On each campaign, per creator:
+
+- **Delivery tracker:** stage (briefed, draft in, changes asked, approved, posted), draft and post due dates, revision rounds, a pause flag with a reason. Late drafts and posts show on the campaign page and the dashboard, with a ready WhatsApp or copy-able reminder.
+- **Draft approval:** optional client-review tick per campaign. Moving a draft to "changes asked" counts a revision round.
+- **Tracking kit:** one UTM link and one code per creator, an attribution window and a written tie-breaker rule (code wins or link wins). There is no QR code yet.
+- **Payout sheet:** fee, TDS (percent you set; nothing is assumed), optional 18% GST, net payable, invoice number, pay-by date. Not tax advice.
+- **Backups:** pick backup creators; "Swap in a backup" carries over fee, rights and dates.
+- **Rights and ads:** a partnership ad code field, and an alert when paid ads are agreed without one.
+- **Results checks:** reminders 7 and 30 days after each post until you tick them off.
+
+Reminders show only while the app is open.

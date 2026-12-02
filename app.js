@@ -683,7 +683,9 @@
     h += '<div class="split"><form id="cp-form" class="card no-print" novalidate><div id="form-errs"></div><div class="fgrid"><div class="field"><label class="f" for="cp-brand">Brand *</label><select id="cp-brand" name="brandId" data-cp="1"><option value="">Choose</option>' + S.brands.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === cp.brandId ? " selected" : "") + ">" + esc(b.name) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="cp-title">Campaign title *</label><input type="text" id="cp-title" name="title" value="' + esc(cp.title) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-start">Start</label><input type="date" id="cp-start" name="start" value="' + esc(cp.start) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-end">End</label><input type="date" id="cp-end" name="end" value="' + esc(cp.end) + '" data-cp="1"></div>' +
       n("cp-budget", "budget", "Total spend (INR)", cp.budget) + "</div>" +
-      '<div class="field"><label class="f">Creators</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="cr_' + esc(c.id) + '" data-cp="1"' + (cp.creatorIds.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + '</div></div><div id="cp-deals"></div>' +
+      '<div class="field"><label class="f">Creators</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="cr_' + esc(c.id) + '" data-cp="1"' + (cp.creatorIds.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + '</div></div>' +
+      '<h3>Tracking, review and backups</h3><div class="fgrid"><div class="field"><label class="f" for="cp-base">Landing page or booking link</label><input type="text" id="cp-base" name="baseUrl" value="' + esc(cp.baseUrl || "") + '" placeholder="https://" data-cp="1"></div><div class="field"><label class="f" for="cp-win">Attribution window (days)</label><input type="number" min="1" id="cp-win" name="window" value="' + esc(cp.window || 14) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-tie">If a link and a code point to different creators</label><select id="cp-tie" name="tieBreaker" data-cp="1"><option value="code"' + (cp.tieBreaker !== "link" ? " selected" : "") + '>The code wins</option><option value="link"' + (cp.tieBreaker === "link" ? " selected" : "") + '>The link wins</option></select></div></div><div class="checks" style="margin-bottom:12px"><label class="check"><input type="checkbox" name="clientReview" data-cp="1"' + (cp.clientReview ? " checked" : "") + '> The client reviews drafts too</label></div>' +
+      '<div class="field"><label class="f">Backup creators (used if someone slips)</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="bk_' + esc(c.id) + '" data-cp="1"' + ((cp.backupIds || []).indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + '</div></div><div id="cp-deals"></div>' +
       "<h3>Results</h3><div class=\"fgrid three\">" + n("r-reach", "reach", "Accounts reached", cp.results.reach) + n("r-views", "views", "Views", cp.results.views) + n("r-likes", "likes", "Likes", cp.results.likes) + n("r-comments", "comments", "Comments", cp.results.comments) + n("r-saves", "saves", "Saves", cp.results.saves) + n("r-shares", "shares", "Shares / sends", cp.results.shares) + n("r-clicks", "clicks", "Link clicks", cp.results.clicks) + n("r-sales", "sales", "Sales attributed (INR)", cp.results.sales) + "</div>" +
       '<div class="field"><label class="f" for="cp-quote">Brand quote (only if they said it and agreed to share it)</label><input type="text" id="cp-quote" name="quote" value="' + esc(cp.quote) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-learn">What worked</label><textarea id="cp-learn" name="learnings" data-cp="1">' + esc(cp.learnings) + '</textarea></div>' +
       '<h3>Reporting and renewal</h3><div class="fgrid"><div class="field"><label class="f" for="cp-head">Headline number for the client</label><select id="cp-head" name="headline" data-cp="1">' + [["views", "Views"], ["reach", "Accounts reached"], ["clicks", "Link clicks"], ["sales", "Sales attributed"], ["codes", "Promo code uses"]].map(function (o) { return '<option value="' + o[0] + '"' + ((cp.headline || "views") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></div><div class="field"><label class="f" for="cp-rs">Report sent on</label><input type="date" id="cp-rs" name="reportSent" value="' + esc(cp.reportSent || "") + '" data-cp="1"></div></div><div class="checks" style="margin-bottom:12px"><label class="check"><input type="checkbox" name="renewalDone" data-cp="1"' + (cp.renewalDone ? " checked" : "") + '> Next round discussed (clears the renewal reminder)</label></div><button class="btn primary" type="submit">Save campaign</button></form>' +
@@ -693,7 +695,7 @@
   var campaignCurrent = null;
   function campaignDraft() {
     var q = route().query, b = q.get("b");
-    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, quote: "", learnings: "", deals: {}, headline: "views", reportSent: "", renewalDone: false };
+    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, quote: "", learnings: "", deals: {}, baseUrl: "", window: 14, tieBreaker: "code", clientReview: false, backupIds: [], headline: "views", reportSent: "", renewalDone: false };
   }
   function readCampaign() {
     var form = $("#cp-form"); if (!form) return campaignCurrent;
@@ -702,6 +704,8 @@
     cp.creatorIds = S.creators.filter(function (c) { return f.get("cr_" + c.id) === "on"; }).map(function (c) { return c.id; });
     ["reach", "views", "likes", "comments", "saves", "shares", "clicks", "sales"].forEach(function (k) { cp.results[k] = D.num(f.get(k)); });
     cp.quote = String(f.get("quote") || "").trim(); cp.learnings = String(f.get("learnings") || "").trim();
+    cp.baseUrl = String(f.get("baseUrl") || "").trim(); cp.window = Math.max(1, D.num(f.get("window")) || 14); cp.tieBreaker = f.get("tieBreaker") === "link" ? "link" : "code"; cp.clientReview = f.get("clientReview") === "on";
+    cp.backupIds = S.creators.filter(function (c) { return f.get("bk_" + c.id) === "on" && cp.creatorIds.indexOf(c.id) < 0; }).map(function (c) { return c.id; });
     cp.headline = f.get("headline") || "views"; cp.reportSent = f.get("reportSent") || ""; cp.renewalDone = f.get("renewalDone") === "on";
     readDeals(cp, f);
     return cp;
@@ -836,32 +840,56 @@
     if (!cp.creatorIds.length) { el.innerHTML = ""; return; }
     function fld(id, k, label, type, val, extra) { return '<div class="field"><label class="f" for="dl-' + esc(id) + "-" + k + '">' + label + '</label><input type="' + type + '" id="dl-' + esc(id) + "-" + k + '" name="dl:' + esc(id) + ":" + k + '" value="' + esc(val == null ? "" : val) + '" data-cp="1"' + (extra || "") + "></div>"; }
     function chk(id, k, label, on) { return '<label class="check"><input type="checkbox" name="dl:' + esc(id) + ":" + k + '" data-cp="1"' + (on ? " checked" : "") + "> " + label + "</label>"; }
-    el.innerHTML = '<h3>Deals, usage rights and payments</h3><div id="cp-issues"></div>' + cp.creatorIds.map(function (id) {
+    el.innerHTML = '<h3>Deals, delivery and payments</h3><div id="cp-issues"></div>' + cp.creatorIds.map(function (id) {
       var c = byId(S.creators, id); if (!c) return "";
-      var x = cp.deals[id] || {};
-      return '<div class="deal"><div class="who">' + avatar(c, "photo", "sm") + "<b>" + esc(c.name) + '</b> <span class="badge ' + (c.checklist && c.checklist.consent ? "b-ok" : "b-warm") + '">' + (c.checklist && c.checklist.consent ? "Consent to share profile" : "No consent recorded") + '</span></div><div class="fgrid three">' +
+      var x = cp.deals[id] || {}, st = D.dealStage(x);
+      return '<div class="deal"><div class="who">' + avatar(c, "photo", "sm") + "<b>" + esc(c.name) + '</b> <span class="badge ' + (c.checklist && c.checklist.consent ? "b-ok" : "b-warm") + '">' + (c.checklist && c.checklist.consent ? "Consent to share profile" : "No consent recorded") + '</span></div>' +
+        '<div class="fgrid three"><div class="field"><label class="f" for="dl-' + esc(id) + '-stage">Delivery stage</label><select id="dl-' + esc(id) + '-stage" name="dl:' + esc(id) + ':stage" data-cp="1">' + D.DEAL_STAGES.map(function (o) { return '<option value="' + o[0] + '"' + (st === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></div>" +
+        fld(id, "draftDue", "Draft due", "date", x.draftDue || "") + fld(id, "postDue", "Post due", "date", x.postDue || "") + fld(id, "postedOn", "Posted on", "date", x.postedOn || "") + fld(id, "rounds", "Revision rounds", "number", x.rounds || "", ' min="0"') +
         fld(id, "fee", "Fee (INR)", "number", x.fee || "", ' min="0"') + '<div class="field"><label class="f" for="dl-' + esc(id) + '-usage">Usage rights</label><select id="dl-' + esc(id) + '-usage" name="dl:' + esc(id) + ':usage" data-cp="1">' + Object.keys(D.USAGE).map(function (k) { return '<option value="' + k + '"' + ((x.usage || "none") === k ? " selected" : "") + ">" + D.USAGE[k] + "</option>"; }).join("") + "</select></div>" +
-        fld(id, "usageEnd", "Rights end", "date", x.usageEnd || "") + fld(id, "exclusivity", "Exclusivity (who, how long)", "text", x.exclusivity || "") + fld(id, "code", "Promo code", "text", x.code || "") + fld(id, "codeUses", "Code uses", "number", x.codeUses || "", ' min="0"') + "</div>" +
+        fld(id, "usageEnd", "Rights end", "date", x.usageEnd || "") + fld(id, "exclusivity", "Exclusivity (who, how long)", "text", x.exclusivity || "") + fld(id, "code", "Promo code", "text", x.code || "") + fld(id, "codeUses", "Code uses", "number", x.codeUses || "", ' min="0"') + fld(id, "adCode", "Partnership ad code", "text", x.adCode || "", ' autocomplete="off"') + "</div>" +
         fld(id, "postUrl", "Post link", "text", x.postUrl || "", ' placeholder="https://"') +
-        '<div class="checks">' + chk(id, "advancePaid", "Advance paid", x.advancePaid) + chk(id, "approved", "Content approved", x.approved) + chk(id, "posted", "Posted", x.posted) + chk(id, "disclosureOk", "Disclosure checked", x.disclosureOk) + chk(id, "balancePaid", "Balance paid", x.balancePaid) + "</div></div>";
+        '<div class="fgrid three">' + fld(id, "tdsPct", "TDS % (check with your accountant)", "number", x.tdsPct == null || x.tdsPct === 0 ? "" : x.tdsPct, ' min="0" max="100" step="0.1"') + fld(id, "invoiceNo", "Creator invoice no.", "text", x.invoiceNo || "") + fld(id, "payDue", "Pay by", "date", x.payDue || "") + "</div>" +
+        fld(id, "pauseReason", "Pause reason (leave empty if running)", "text", x.pauseReason || "", ' placeholder="news event, venue closed"') +
+        '<div class="checks">' + chk(id, "advancePaid", "Advance paid", x.advancePaid) + (cp.clientReview ? chk(id, "clientOk", "Client approved draft", x.clientOk) : "") + chk(id, "disclosureOk", "Disclosure checked", x.disclosureOk) + chk(id, "gst", "Creator charges 18% GST", x.gst) + chk(id, "paused", "Paused", x.paused) + chk(id, "balancePaid", "Balance paid", x.balancePaid) + chk(id, "checked7", "7-day results recorded", x.checked7) + chk(id, "checked30", "30-day results recorded", x.checked30) + "</div></div>";
     }).join("");
   }
   function readDeals(cp, f) {
     cp.deals = cp.deals || {};
     cp.creatorIds.forEach(function (id) {
       if (!f.has("dl:" + id + ":usage")) return;   // section not drawn yet: keep what is stored
-      var x = cp.deals[id] = cp.deals[id] || {};
-      ["exclusivity", "code", "postUrl", "usageEnd"].forEach(function (k) { x[k] = String(f.get("dl:" + id + ":" + k) || "").trim(); });
+      var x = cp.deals[id] = cp.deals[id] || {}, prev = D.dealStage(x);
+      ["exclusivity", "code", "postUrl", "usageEnd", "draftDue", "postDue", "postedOn", "adCode", "invoiceNo", "payDue", "pauseReason"].forEach(function (k) { x[k] = String(f.get("dl:" + id + ":" + k) || "").trim(); });
       x.usage = D.USAGE[f.get("dl:" + id + ":usage")] ? f.get("dl:" + id + ":usage") : "none";
-      x.fee = D.num(f.get("dl:" + id + ":fee")); x.codeUses = D.num(f.get("dl:" + id + ":codeUses"));
-      ["advancePaid", "approved", "posted", "disclosureOk", "balancePaid"].forEach(function (k) { x[k] = f.get("dl:" + id + ":" + k) === "on"; });
+      x.fee = D.num(f.get("dl:" + id + ":fee")); x.codeUses = D.num(f.get("dl:" + id + ":codeUses")); x.rounds = D.num(f.get("dl:" + id + ":rounds")); x.tdsPct = Math.min(100, Math.max(0, D.num(f.get("dl:" + id + ":tdsPct"))));
+      ["advancePaid", "clientOk", "disclosureOk", "balancePaid", "gst", "paused", "checked7", "checked30"].forEach(function (k) { if (k === "clientOk" && !cp.clientReview) return; x[k] = f.get("dl:" + id + ":" + k) === "on"; });
+      var st = f.get("dl:" + id + ":stage"); x.stage = D.DEAL_STAGES.some(function (o) { return o[0] === st; }) ? st : prev;
+      if (x.stage === "changes" && prev !== "changes") x.rounds = (x.rounds || 0) + 1;
+      if (x.stage === "posted" && !x.postedOn) x.postedOn = today();
+      D.syncStage(x);
     });
   }
+  function copyBtn(label, val, cls) { return val ? '<button type="button" class="' + (cls || "btn sm") + '" data-act="val-copy" data-val="' + esc(val) + '">' + label + "</button>" : ""; }
   function renderIssues(cp) {
     var el = $("#cp-issues"); if (!el) return;
-    var tot = D.dealTotals(cp), is = D.dealIssues(cp, today());
+    var tot = D.dealTotals(cp), pt = D.payoutTotals(cp), t = today();
+    var is = D.dealIssues(cp, t).map(function (i) { i.kind = ""; return i; }).concat(D.deliveryIssues(cp, t));
+    var brand = byId(S.brands, cp.brandId), hasBackup = (cp.backupIds || []).length > 0;
+    function nudges(i, c) {
+      if (!c || !({ draft: 1, post: 1 }[i.kind] || (i.kind === "review" && (cp.deals[i.id] || {}).clientOk))) return "";
+      var k = i.kind === "review" ? "approved" : i.kind, txt = D.nudgeText(k, c, cp, brand && brand.name, S.agency);
+      return ' <span class="row" style="display:inline-flex;gap:6px;margin-left:6px">' + extLink(D.waLink(c.phone, txt), "WhatsApp") + copyBtn("Copy message", txt) + (hasBackup && (i.kind === "draft" || i.kind === "post") ? '<button type="button" class="btn sm" data-act="cp-swap" data-from="' + esc(i.id) + '">Swap in a backup</button>' : "") + "</span>";
+    }
+    var rows = cp.creatorIds.map(function (id) { var c = byId(S.creators, id); return c ? { c: c, x: cp.deals[id] || {}, p: D.payout(cp.deals[id]), kit: D.trackingKit(cp, c, cp.deals[id]) } : null; }).filter(Boolean);
     el.innerHTML = '<div class="tiles"><div class="tile"><div class="n">' + D.fmtINR(tot.fee) + '</div><div class="l">Creator fees</div></div><div class="tile"><div class="n">' + D.fmtINR(tot.paid) + '</div><div class="l">Paid so far</div></div><div class="tile"><div class="n">' + D.fmtINR(tot.due) + '</div><div class="l">Still to pay</div></div></div>' +
-      is.map(function (i) { var c = byId(S.creators, i.id); return '<div class="callout ' + (i.level === "bad" ? "bad" : "warn") + '"><b>' + esc(c ? c.name : "Creator") + ":</b> " + esc(i.text) + "</div>"; }).join("");
+      is.map(function (i) { var c = byId(S.creators, i.id); return '<div class="callout ' + (i.level === "bad" ? "bad" : "warn") + '"><b>' + esc(c ? c.name : "Creator") + ":</b> " + esc(i.text) + nudges(i, c) + "</div>"; }).join("") +
+      (rows.length ? '<h3>Payout sheet</h3><div class="tablewrap"><table><thead><tr><th>Creator</th><th>Fee</th><th>TDS</th><th>GST</th><th>Net payable</th><th>Invoice</th><th>Pay by</th><th>Status</th></tr></thead><tbody>' + rows.map(function (r) {
+        var paid = r.x.balancePaid ? "Paid" : r.x.advancePaid ? "Advance paid" : "Unpaid";
+        return "<tr><td>" + esc(r.c.name) + "</td><td>" + D.fmtINR(r.p.fee) + "</td><td>" + (r.p.tds ? D.fmtINR(r.p.tds) : "-") + "</td><td>" + (r.p.gst ? D.fmtINR(r.p.gst) : "-") + "</td><td><b>" + D.fmtINR(r.p.net) + "</b></td><td>" + esc(r.p.invoice || "-") + "</td><td>" + esc(r.x.payDue || "-") + "</td><td>" + paid + "</td></tr>";
+      }).join("") + '<tr><td><b>Total</b></td><td>' + D.fmtINR(pt.fee) + "</td><td>" + D.fmtINR(pt.tds) + "</td><td>" + D.fmtINR(pt.gst) + "</td><td><b>" + D.fmtINR(pt.net) + '</b></td><td colspan="3"></td></tr></tbody></table></div><div class="hint">Net payable = fee + GST - TDS. TDS is worked on the fee before GST. Deposit the TDS yourself and keep the creator invoice. Not tax advice.</div>' +
+      '<h3>Tracking kit</h3><div class="hint">' + esc(D.attributionRule(cp)) + " " + copyBtn("Copy rule", D.attributionRule(cp)) + '</div><div class="tablewrap"><table><thead><tr><th>Creator</th><th>Tracked link</th><th>Code</th></tr></thead><tbody>' + rows.map(function (r) {
+        return "<tr><td>" + esc(r.c.name) + '</td><td class="small">' + (r.kit.link ? copyBtn("Copy link", r.kit.link) : '<span class="muted">Add a landing page link above</span>') + "</td><td>" + (r.kit.code ? "<b>" + esc(r.kit.code) + "</b> " + copyBtn("Copy", r.kit.code) : '<span class="muted">No code yet</span>') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : "");
   }
   function renderCampaignExtras() {
     renderIssues(campaignCurrent);
@@ -874,8 +902,15 @@
   function dashboardExtras() {
     var t = today(), after = D.afterCampaign(S.campaigns, t), alerts = [];
     S.campaigns.forEach(function (cp) { D.dealIssues(cp, t).filter(function (i) { return i.level === "bad" || /not paid|ends/.test(i.text); }).forEach(function (i) { alerts.push({ cp: cp, i: i }); }); });
-    if (!after.length && !alerts.length) return "";
-    return '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>After the campaign</h2>' + (after.length ? after.slice(0, 6).map(function (x) {
+    var late = [], checks = D.resultChecks(S.campaigns, t);
+    S.campaigns.forEach(function (cp) { D.deliveryIssues(cp, t).filter(function (i) { return i.kind === "draft" || i.kind === "post" || i.kind === "pause"; }).forEach(function (i) { late.push({ cp: cp, i: i }); }); });
+    var exec = (late.length || checks.length) ? '<div class="card" style="margin-top:16px"><h2>Late deliveries and results to record</h2>' + late.slice(0, 8).map(function (x) {
+      var c = byId(S.creators, x.i.id); return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(c ? c.name : "Creator") + '</b> <span class="small muted">' + esc(x.cp.title) + '</span><div class="small ' + (x.i.level === "bad" ? "due" : "muted") + '">' + esc(x.i.text) + '</div></div><a class="btn sm" href="#/campaign/' + esc(x.cp.id) + '">Open</a></div>';
+    }).join("") + checks.slice(0, 8).map(function (x) {
+      var c = byId(S.creators, x.id); return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(c ? c.name : "Creator") + '</b> <span class="small muted">' + esc(x.cp.title) + '</span><div class="small due">Record the ' + x.day + '-day results (due ' + esc(x.due) + ')</div></div><a class="btn sm" href="#/campaign/' + esc(x.cp.id) + '">Open</a></div>';
+    }).join("") + "</div>" : "";
+    if (!after.length && !alerts.length) return exec;
+    return exec + '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>After the campaign</h2>' + (after.length ? after.slice(0, 6).map(function (x) {
       var b = byId(S.brands, x.cp.brandId);
       return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(b ? b.name : "Brand") + '</b><div class="small ' + (x.kind === "report" ? "due" : "muted") + '">' + (x.kind === "report" ? "Send the report for " : "Propose the next round after ") + esc(x.cp.title) + "</div></div><a class=\"btn sm\" href=\"#/campaign/" + esc(x.cp.id) + '">Open</a></div>';
     }).join("") : '<p class="muted">Nothing waiting.</p>') + '</div><div class="card"><h2>Contract and payment alerts</h2>' + (alerts.length ? alerts.slice(0, 6).map(function (x) {
@@ -894,6 +929,16 @@
     else if (act === "dnc-toggle" && b) { e.preventDefault(); if (b.doNotContact) { b.doNotContact = false; save(); render(); toast("Contact allowed again"); } else confirmBox("Mark " + b.name + " as do not contact? Outreach messages will be blocked and follow-ups cleared.", "Mark", function () { b.doNotContact = true; b.nextFollowUp = ""; b.history.push(D.stageHistoryEntry("note", "Marked do not contact.", today())); save(); render(); toast("Marked do not contact"); }); }
     else if (act === "brief-copy" && b) { e.preventDefault(); copyText(D.briefText(b, S.agency, readBrief()), "Brief copied"); }
     else if (act === "brief-print") { e.preventDefault(); printSection("#brief-doc"); }
+    else if (act === "val-copy") { e.preventDefault(); copyText(t.getAttribute("data-val") || "", "Copied"); }
+    else if (act === "cp-swap") {
+      e.preventDefault(); var cpx = readCampaign();
+      if (!cpx.title || !cpx.brandId) { toast("Add a brand and title, then try again.", true); return; }
+      var from = t.getAttribute("data-from"), to = D.swapCreator(cpx, from);
+      if (!to) { toast("No backup creator left.", true); return; }
+      var ix0 = S.campaigns.map(function (x) { return x.id; }).indexOf(cpx.id), cl = JSON.parse(JSON.stringify(cpx));
+      if (ix0 < 0) S.campaigns.push(cl); else S.campaigns[ix0] = cl;
+      save(); render(); toast("Swapped in " + ((byId(S.creators, to) || {}).name || "the backup") + ". Fee and dates carried over.");
+    }
     else if (act === "report-copy") { e.preventDefault(); copyText($("#cp-report").textContent, "Report copied"); }
     else if (act === "report-print") { e.preventDefault(); printSection("#cp-report-card"); }
   });
@@ -1290,7 +1335,7 @@
     if (t.id === "ad-q") { ui.admin.q = t.value; ui.admin.n = 50; var ar2 = $("#ad-rows"); if (ar2) ar2.innerHTML = adminRows(); }
     else if (t.id === "cr-q") { ui.creators.q = t.value; renderCreatorList(); }
     else if (t.getAttribute && t.getAttribute("data-pitch")) { readPitchInputs(); updatePitchPreview(); }
-    else if (t.getAttribute && t.getAttribute("data-cp")) { var isCr = /^cr_/.test(t.name || ""); renderCampaignPreview(); if (isCr) { renderDeals(); renderCampaignPreview(); } }
+    else if (t.getAttribute && t.getAttribute("data-cp")) { var isCr = /^cr_/.test(t.name || "") || /:stage$/.test(t.name || ""); renderCampaignPreview(); if (isCr) { renderDeals(); renderCampaignPreview(); } }
   });
   document.addEventListener("submit", function (e) {
     var f = e.target; e.preventDefault();
