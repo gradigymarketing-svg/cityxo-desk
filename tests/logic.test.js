@@ -288,3 +288,22 @@ test("mergeWorkspaces combines two diverged copies without losing data", () => {
   // inputs untouched
   assert.equal(mine.creators.length, 2);
 });
+
+test("social links: handles, pasted links, and unsafe values", () => {
+  assert.equal(DD.socialUrl("instagram", "@asha.food"), "https://www.instagram.com/asha.food");
+  assert.equal(DD.socialUrl("youtube", "ashafood"), "https://www.youtube.com/@ashafood");
+  assert.equal(DD.socialUrl("youtube", "youtube.com/@ashafood"), "https://youtube.com/@ashafood");
+  assert.equal(DD.socialUrl("youtube", "https://m.youtube.com/channel/UCabc"), "https://m.youtube.com/channel/UCabc");
+  assert.equal(DD.socialUrl("youtube", "https://evil.com/youtube.com"), "");
+  assert.equal(DD.socialUrl("youtube", "https://youtube.com.evil.com/x"), "");
+  assert.equal(DD.socialUrl("website", "javascript:alert(1)"), "");
+  assert.equal(DD.socialUrl("website", "data:text/html,hi"), "");
+  assert.equal(DD.socialUrl("website", "http://a.in/x"), "https://a.in/x");
+  assert.equal(DD.socialUrl("website", "https://user:pw@a.in"), "");
+  assert.equal(DD.socialUrl("x", "bad name"), "");
+  const l = DD.socialLinks({ handle: "asha", social: { youtube: "ashatv", website: "javascript:1" } });
+  assert.deepEqual(l.map(x => x.key), ["instagram", "youtube"]);
+  assert.ok(DD.validateCreator({ name: "A", handle: "a", followers: 5, social: { x: "bad name" } }).length === 1);
+  const m = DD.mergeCreators({ handle: "a", social: { youtube: "k" } }, { handle: "b", social: { youtube: "d", x: "dx" } });
+  assert.equal(m.social.youtube, "k"); assert.equal(m.social.x, "dx");
+});
