@@ -54,6 +54,8 @@ Each person's browser holds its own encrypted copy. To bring two copies together
 
 Creators are matched by internal id, then by Instagram handle, so people who imported the same sign-up export separately still line up. Deletions are not merged (a deleted creator returns if the other copy still has them), and "Restore" still replaces everything. Pass the merged copy back to your teammate the same way, or agree one person owns the master. For live shared data with per-person logins, a backend is needed.
 
+Destructive actions (Delete all data, Erase workspace, bulk delete) use a two-step guard: read the summary and tick to continue, then type DELETE or ERASE. An encrypted backup can download first.
+
 ## Security model (read this)
 
 dealdesk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.

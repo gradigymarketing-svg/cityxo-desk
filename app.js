@@ -102,6 +102,31 @@
     $("#confirm-ok").onclick = function () { closeModal(); onOk(); };
   }
 
+  // Two-step guard for destructive actions: (1) read what will happen and tick to continue, (2) type a word to unlock the final button.
+  // o: { title, summary (html), word, finalLabel, canBackup, run }
+  function dangerFlow(o) {
+    var haveBackup = !!(o.canBackup && S && vaultKey);
+    openModal('<h2>' + esc(o.title) + ' <span class="badge b-bad">Step 1 of 2</span></h2><div class="callout bad" role="alert">' + o.summary + "</div>" +
+      (haveBackup ? '<label class="check" style="margin:12px 0 4px"><input type="checkbox" id="df-backup" checked> Download an encrypted backup first (recommended)</label>' : '<p class="hint">There is no way to download a backup from here. If you need this data, cancel and unlock the workspace first.</p>') +
+      '<label class="check" style="margin:8px 0"><input type="checkbox" id="df-ack"> I understand this cannot be undone</label><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn danger" id="df-next" disabled>Continue</button></div>');
+    $("#df-ack").onchange = function () { $("#df-next").disabled = !this.checked; };
+    $("#df-next").onclick = function () {
+      var wantBackup = !!($("#df-backup") && $("#df-backup").checked);
+      openModal('<h2>' + esc(o.title) + ' <span class="badge b-bad">Step 2 of 2</span></h2><p>To confirm, type <b>' + esc(o.word) + '</b> below (capital letters).</p><div class="field"><input type="text" id="df-word" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type ' + esc(o.word) + ' to confirm" placeholder="' + esc(o.word) + '"></div>' +
+        (wantBackup ? '<p class="hint">An encrypted backup will download first.</p>' : "") + '<div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn danger" id="df-go" disabled>' + esc(o.finalLabel) + "</button></div>");
+      $("#df-word").focus();
+      $("#df-word").oninput = function () { $("#df-go").disabled = this.value !== o.word; };
+      $("#df-go").onclick = async function () {
+        if ($("#df-word").value !== o.word) return;
+        this.disabled = true;
+        try {
+          if (wantBackup) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("dealdesk-before-delete-" + today() + ".ddvault", env, "application/json"); }
+          closeModal(); o.run();
+        } catch (err) { toast(err.message || "Something went wrong. Nothing was deleted.", true); this.disabled = false; }
+      };
+    };
+  }
+
   /* ---------------------------------------------------------------- routing */
   var NAV = [
     ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["pitch", "Pitch Match", "✦"],
@@ -749,10 +774,12 @@
         $("#gen-text").textContent = lastGenerated; break;
       }
       case "copy-gen": if (lastGenerated) copyText(lastGenerated, "Passphrase copied. Paste it into your password manager."); break;
-      case "erase-vault": confirmBox("Erase the encrypted workspace from this browser? Without an encrypted backup and its passphrase, the data is gone for good.", "Erase workspace", function () {
-        try { localStorage.removeItem(VKEY); localStorage.removeItem(LEGACY_KEY); } catch (e) { }
-        S = null; vaultKey = null; vaultMeta = null; gateNote = ""; render(); toast("Workspace erased");
-      }, true); break;
+      case "erase-vault": dangerFlow({ title: "Erase workspace", word: "ERASE", finalLabel: "Erase workspace", canBackup: true,
+        summary: "This removes the encrypted workspace <b>and its passphrase</b> from this browser" + (S ? " (" + S.brands.length + " brands, " + S.creators.length + " creators, " + S.campaigns.length + " campaigns)" : "") + ". Without an encrypted backup and its passphrase, the data cannot be recovered by anyone.",
+        run: function () {
+          try { localStorage.removeItem(VKEY); localStorage.removeItem(LEGACY_KEY); } catch (e) { }
+          S = null; vaultKey = null; vaultMeta = null; saveChain = Promise.resolve(); clearTimeout(idleTimer); pendingMerge = null; gateNote = ""; render(); toast("Workspace erased");
+        } }); break;
       case "change-pass": openModal('<h2>Change passphrase</h2><form id="change-pass-form" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="cp0">Current passphrase</label><input type="password" id="cp0" autocomplete="current-password"></div><div class="field"><label class="f" for="cp1">New passphrase</label><input type="password" id="cp1" autocomplete="new-password" data-gate="strength2"><div id="cp-strength"></div></div><div class="field"><label class="f" for="cp2">Repeat new passphrase</label><input type="password" id="cp2" autocomplete="new-password"></div><p class="hint">Old encrypted backups still open with the old passphrase. Download a fresh backup afterwards.</p><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Change passphrase</button></div></form>'); break;
       case "rotate-keys": confirmBox("Reset join links? Links already sent to creators stop working, and so do codes they have not yet sent back.", "Reset", function () {
         V.generateJoinKeys().then(function (k) { S.keys = k; return save(); }).then(function () { render(); toast("Join links reset. Copy the new link from Creators."); });
@@ -770,7 +797,9 @@
         var drop = function (x) { return !x.sample; }; S.brands = S.brands.filter(drop); S.creators = S.creators.filter(drop); S.campaigns = S.campaigns.filter(drop);
         S.campaigns = S.campaigns.filter(function (c) { return byId(S.brands, c.brandId); }); save(); render(); toast("Sample data removed");
       }); break;
-      case "reset": confirmBox("Delete ALL brands, creators and campaigns in this browser? This cannot be undone. Download a backup first if unsure.", "Delete everything", function () { var keep = S.keys, st = S.settings; S = blank(); S.keys = keep; S.settings = st; save(); render(); toast("All data deleted"); }, true); break;
+      case "reset": dangerFlow({ title: "Delete all data", word: "DELETE", finalLabel: "Delete all data", canBackup: true,
+        summary: "This permanently deletes <b>" + S.brands.length + " brands</b>, <b>" + S.creators.length + " creators</b> and <b>" + S.campaigns.length + " campaigns</b> from this browser. Your passphrase and settings are kept.",
+        run: function () { var keep = S.keys, st = S.settings; S = blank(); S.keys = keep; S.settings = st; ui.creators = crInit(); save(); render(); toast("All data deleted"); } }); break;
       case "brand-new": openModal(brandForm()); break;
       case "brand-edit": if (b) openModal(brandForm(b)); break;
       case "brand-del": if (b) confirmBox('Delete "' + b.name + '"? Its campaigns stay but lose the brand link.', "Delete", function () { S.brands = S.brands.filter(function (x) { return x.id !== b.id; }); save(); render(); toast("Brand deleted"); }, true); break;
@@ -798,7 +827,7 @@
       }
       case "bk-contact": { var sc2 = selectedCreators(); sc2.forEach(function (c) { c.lastContact = today(); }); save(); render(); toast("Marked " + sc2.length + " as contacted today"); break; }
       case "bk-export": { var sc3 = selectedCreators(); download("creators-selected.csv", creatorsCSV(sc3), "text/csv"); toast("Exported " + sc3.length + " creators (not encrypted)"); break; }
-      case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; confirmBox("Delete " + sc4.length + " creators? This cannot be undone.", "Delete", function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); }, true); break; }
+      case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; dangerFlow({ title: "Delete " + sc4.length + " creators", word: "DELETE", finalLabel: "Delete " + sc4.length + " creators", canBackup: true, summary: "This permanently deletes <b>" + sc4.length + " selected creators</b> and removes them from any campaigns.", run: function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); } }); break; }
       case "creator-del": { var c = byId(S.creators, id); if (c) confirmBox('Delete "' + c.name + '"?', "Delete", function () { S.creators = S.creators.filter(function (x) { return x.id !== id; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return x !== id; }); }); save(); location.hash = "#/creators"; toast("Creator deleted"); }, true); break; }
       case "kit-copy": { var kc = byId(S.creators, id); if (kc) copyText(kitText(kc), "Media kit text copied"); break; }
       case "copy-join": copyText($("#join-link").value, "Join link copied"); break;
