@@ -307,3 +307,15 @@ test("social links: handles, pasted links, and unsafe values", () => {
   const m = DD.mergeCreators({ handle: "a", social: { youtube: "k" } }, { handle: "b", social: { youtube: "d", x: "dx" } });
   assert.equal(m.social.youtube, "k"); assert.equal(m.social.x, "dx");
 });
+
+test("photos and logos survive merges without overwriting", () => {
+  const m = DD.mergeCreators({ handle: "a" }, { handle: "b", photo: "data:image/jpeg;base64,AAAA" });
+  assert.equal(m.photo, "data:image/jpeg;base64,AAAA");
+  const m2 = DD.mergeCreators({ handle: "a", photo: "mine" }, { handle: "b", photo: "theirs" });
+  assert.equal(m2.photo, "mine");
+  const base = () => ({ v: 1, agency: {}, creators: [], brands: [], campaigns: [] }); const mine = base(), theirs = base();
+  mine.creators.push({ id: "1", name: "A", handle: "a" }); mine.brands.push({ id: "b1", name: "B", city: "X", contact: {}, history: [], signals: {} });
+  theirs.creators.push({ id: "9", name: "A", handle: "a", photo: "p" }); theirs.brands.push({ id: "b9", name: "B", city: "X", logo: "l", contact: {}, history: [], signals: {} });
+  const r = DD.mergeWorkspaces(mine, theirs).merged;
+  assert.equal(r.creators[0].photo, "p"); assert.equal(r.brands[0].logo, "l");
+});
