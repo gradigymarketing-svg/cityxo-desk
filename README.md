@@ -43,6 +43,17 @@ Each creator is scored 0 to 100 for the chosen brand from: niche fit, same city,
 
 Rules that are never overridden: creators under 18 and creators marked "drop" are not matched, and a creator with no stats is capped at 55 and marked low confidence. Filters narrow the shortlist (same city, onboarded only, has stats, vetted only, tag, minimum followers, hide warnings). The engagement benchmarks are rules of thumb, not market data.
 
+## Working as a team (two copies that drift apart)
+
+Each person's browser holds its own encrypted copy. To bring two copies together, use Data & Settings, then "Merge a teammate's backup":
+
+1. Your teammate downloads an encrypted backup and sends you the file (their passphrase can differ from yours).
+2. You pick the file, enter its passphrase, and review: new creators, brands and campaigns are added, blanks are filled, tags, notes and contact logs are combined.
+3. Only real conflicts (you both typed different followers, rates, stage and so on) are listed. Pick Mine or Theirs for each.
+4. A backup of your current data is downloaded first, then the merge is applied.
+
+Creators are matched by internal id, then by Instagram handle, so people who imported the same sign-up export separately still line up. Deletions are not merged (a deleted creator returns if the other copy still has them), and "Restore" still replaces everything. Pass the merged copy back to your teammate the same way, or agree one person owns the master. For live shared data with per-person logins, a backend is needed.
+
 ## Security model (read this)
 
 dealdesk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.

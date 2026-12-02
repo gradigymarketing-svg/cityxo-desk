@@ -107,7 +107,7 @@
     ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["pitch", "Pitch Match", "✦"],
     ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["data", "Data & Settings", "⚙"]
   ];
-  var lastGenerated = "", pendingRestore = "";
+  var lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
   var ui = { radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
   function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
   function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
@@ -630,7 +630,7 @@
   }
   function lockNow(note) {
     S = null; vaultKey = null; vaultMeta = null; saveChain = Promise.resolve(); clearTimeout(idleTimer);
-    lastPitch = null; campaignCurrent = null;
+    lastPitch = null; campaignCurrent = null; pendingMerge = null; pendingMergeText = ""; pendingRestore = "";
     ui.radar = { q: "", cat: "", pri: "" }; ui.creators = crInit(); ui.pitch = pitchInit();
     $("#modal-root").innerHTML = ""; $("#toast-root").innerHTML = ""; $("#main").innerHTML = ""; $("#sidebar").innerHTML = "";
     gateNote = note || "Locked."; render();
@@ -713,8 +713,8 @@
             '<div class="card"><h2>Security</h2><p class="small muted">Stored only in this browser, encrypted with AES-256-GCM. The passphrase is never saved or sent anywhere.</p><div class="row"><button class="btn primary" data-act="lock">Lock now</button><button class="btn" data-act="change-pass">Change passphrase</button></div>' +
       '<div class="field" style="margin-top:12px"><label class="f" for="al">Auto-lock after inactivity</label><select id="al" data-change="autolock">' + [5, 15, 30, 60].map(function (m) { return '<option value="' + m + '"' + (D.num(S.settings.autoLockMin, 15) === m ? " selected" : "") + ">" + m + " minutes</option>"; }).join("") + '</select></div>' +
       '<div class="row"><button class="btn" data-act="rotate-keys">Reset join links</button></div><div class="hint">Makes old join links and unused creator codes stop working.</div></div>' +
-      '<div class="card"><h2>Backup</h2><p class="small muted">Encrypted backups are safe to keep in Drive or send to a teammate. They open only with your passphrase. Share the passphrase separately, ideally through a password manager.</p><div class="row"><button class="btn primary" data-act="export-vault">Download encrypted backup</button><button class="btn" data-act="import-vault">Restore encrypted backup</button></div>' +
-      '<h3 style="margin-top:14px">Plain-text exports</h3><p class="small muted">CSV files are NOT encrypted. Keep them safe and delete them after use.</p><div class="row"><button class="btn" data-act="export-creators">Export creators CSV</button><button class="btn" data-act="export-brands">Export brands CSV</button></div><input type="file" id="file-vault" accept=".ddvault,application/json" hidden></div>' +
+      '<div class="card"><h2>Backup</h2><p class="small muted">Encrypted backups are safe to keep in Drive or send to a teammate. They open only with your passphrase. Share the passphrase separately, ideally through a password manager.</p><div class="row"><button class="btn primary" data-act="export-vault">Download encrypted backup</button><button class="btn" data-act="import-vault">Restore encrypted backup</button></div><div class="row" style="margin-top:8px"><button class="btn" data-act="merge-vault">Merge a teammate\'s backup</button></div><div class="hint">Restore replaces everything here. Merge combines your copy with another one: it adds what is missing, fills blanks, and asks you only about real conflicts.</div>' +
+      '<h3 style="margin-top:14px">Plain-text exports</h3><p class="small muted">CSV files are NOT encrypted. Keep them safe and delete them after use.</p><div class="row"><button class="btn" data-act="export-creators">Export creators CSV</button><button class="btn" data-act="export-brands">Export brands CSV</button></div><input type="file" id="file-vault" accept=".ddvault,application/json" hidden><input type="file" id="file-merge" accept=".ddvault,application/json" hidden></div>' +
 '<div class="card"><h2>Sample data</h2><p class="muted small">Invented brands, creators and a campaign so you can try every screen. ' + sample + " sample items loaded.</p><div class=\"row\">" + loadSampleBtn() + '<button class="btn" data-act="remove-sample"' + (sample ? "" : " disabled") + ">Remove sample data</button></div></div>" +
       '<div class="card"><h2>Reset</h2><p class="muted small">Delete the data but keep your passphrase, or erase the whole workspace including the passphrase.</p><div class="row"><button class="btn danger" data-act="reset">Delete all data</button><button class="btn danger" data-act="erase-vault">Erase workspace</button></div></div></div>' +
       '<div class="card" style="margin-top:16px"><h2>How the scores work</h2><p class="small">Priority = 60% signal score + 40% creator fit. Signal weights: ' + D.SIGNALS.map(function (s) { return esc(s.label) + " (" + s.weight + ")"; }).join(", ") + '. Signals lose weight as they age (full for 30 days, then 75%, 50%, 30%). Creator fit rewards niche match, same city, shared language, engagement and a Reel rate that fits the budget. These are rules of thumb you can judge for yourself, not predictions.</p></div>';
@@ -759,6 +759,9 @@
       }); break;
       case "export-vault": V.seal(JSON.stringify(S), vaultKey, vaultMeta).then(function (env) { download("dealdesk-backup-" + today() + ".ddvault", env, "application/json"); toast("Encrypted backup downloaded"); }); break;
       case "import-vault": $("#file-vault").click(); break;
+      case "merge-vault": $("#file-merge").click(); break;
+      case "merge-all-theirs": $$("select[data-ckey]").forEach(function (s) { s.value = "theirs"; }); break;
+      case "merge-all-mine": $$("select[data-ckey]").forEach(function (s) { s.value = "mine"; }); break;
       case "load-sample": {
         var s = window.DD_SAMPLE(); S.creators = S.creators.concat(s.creators); S.brands = S.brands.concat(s.brands); S.campaigns = S.campaigns.concat(s.campaigns);
         save(); render(); toast("Sample data loaded"); break;
@@ -829,7 +832,7 @@
     if (ch === "pitch-brand") { ui.pitch.brandId = t.value; ui.pitch.picks = null; ui.pitch.band = ""; render(); return; }
     if (ch === "pitch-band") { ui.pitch.band = t.value; ui.pitch.picks = null; render(); return; }
     if (ch === "check") { var c = byId(S.creators, t.getAttribute("data-id")); if (c) { c.checklist[t.getAttribute("data-key")] = t.checked; save(); render(); } return; }
-    if (t.id === "file-creators" || t.id === "file-cityxo" || t.id === "file-brands" || t.id === "file-vault") { importFile(t); return; }
+    if (t.id === "file-creators" || t.id === "file-cityxo" || t.id === "file-brands" || t.id === "file-vault" || t.id === "file-merge") { importFile(t); return; }
   });
   document.addEventListener("input", function (e) {
     var t = e.target;
@@ -848,6 +851,8 @@
     if (!S) return;
     if (f.id === "change-pass-form") { handleChangePass(f); return; }
     if (f.id === "restore-form") { handleRestore(f); return; }
+    if (f.id === "merge-open-form") { handleMergeOpen(f); return; }
+    if (f.id === "merge-apply-form") { handleMergeApply(f); return; }
     if (f.id === "brand-form") submitBrand(f);
     else if (f.id === "log-form") {
       var b = byId(S.brands, f.getAttribute("data-id")), data = new FormData(f); if (!b) return;
@@ -902,6 +907,34 @@
     try { var v = await V.createVault(n1); vaultKey = v.key; vaultMeta = v.meta; await save(); closeModal(); toast("Passphrase changed. Download a fresh encrypted backup."); }
     catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
   }
+  function fmtConflict(c, v) { return typeof v === "number" ? (c.field.indexOf("rate") >= 0 ? D.fmtINR(v) : D.fmtCompact(v)) : String(v == null || v === "" ? "(empty)" : v); }
+  async function handleMergeOpen(f) {
+    var btn = $("button[type=submit]", f);
+    try {
+      setBusy(btn, true);
+      var r = await V.open(pendingMergeText, $("#mg-pass").value);
+      pendingMerge = normalize(JSON.parse(r.plaintext));
+      var res = D.mergeWorkspaces(S, pendingMerge), st = res.stats;
+      openModal('<h2>Review the merge</h2><p>This backup has ' + pendingMerge.creators.length + " creators, " + pendingMerge.brands.length + " brands and " + pendingMerge.campaigns.length + " campaigns. Merging will:</p><ul><li><b>" + st.addedCreators + "</b> new creators added, <b>" + st.addedBrands + "</b> new brands, <b>" + st.addedCampaigns + "</b> new campaigns</li><li><b>" + st.combined + "</b> existing records enriched (blanks filled, tags, notes and logs combined)</li><li><b>" + res.conflicts.length + "</b> conflicts where you both entered different values</li></ul>" +
+        '<p class="hint">Deletions are not merged: a creator one of you deleted comes back if the other copy still has them.</p><form id="merge-apply-form" novalidate><div id="form-errs"></div>' +
+        (res.conflicts.length ? '<div class="row" style="margin-bottom:8px"><button type="button" class="btn sm" data-act="merge-all-mine">Keep mine for all</button><button type="button" class="btn sm" data-act="merge-all-theirs">Use theirs for all</button></div><div class="tablewrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Record</th><th>Field</th><th>Mine</th><th>Theirs</th><th>Keep</th></tr></thead><tbody>' + res.conflicts.map(function (c) {
+          return "<tr><td>" + esc(c.label) + "</td><td>" + esc(c.field) + "</td><td>" + esc(fmtConflict(c, c.mine)) + "</td><td>" + esc(fmtConflict(c, c.theirs)) + '</td><td><select data-ckey="' + esc(c.key) + '" aria-label="Keep for ' + esc(c.label + " " + c.field) + '"><option value="mine">Mine</option><option value="theirs">Theirs</option></select></td></tr>';
+        }).join("") + "</tbody></table></div>" : '<p class="small">No conflicts. Everything combines cleanly.</p>') +
+        '<label class="check" style="margin:12px 0"><input type="checkbox" id="mg-backup" checked> Download an encrypted backup of my current data first</label><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Apply merge</button></div></form>');
+    } catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
+  }
+  async function handleMergeApply(f) {
+    var btn = $("button[type=submit]", f);
+    try {
+      setBusy(btn, true);
+      var choices = {}; $$("select[data-ckey]").forEach(function (s) { if (s.value === "theirs") choices[s.getAttribute("data-ckey")] = "theirs"; });
+      if ($("#mg-backup") && $("#mg-backup").checked) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("dealdesk-before-merge-" + today() + ".ddvault", env, "application/json"); }
+      var res = D.mergeWorkspaces(S, pendingMerge, choices);
+      S = normalize(res.merged); S.keys = S.keys || (await V.generateJoinKeys());
+      pendingMerge = null; pendingMergeText = ""; ui.creators = crInit();
+      await save(); closeModal(); render(); toast("Merged. " + res.stats.addedCreators + " creators and " + res.stats.addedBrands + " brands added.");
+    } catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
+  }
   async function handleRestore(f) {
     var btn = $("button[type=submit]", f);
     try {
@@ -921,7 +954,10 @@
     var rd = new FileReader();
     rd.onload = function () {
       try {
-        if (input.id === "file-vault") {
+        if (input.id === "file-merge") {
+          V.parseEnvelope(rd.result); pendingMergeText = rd.result;
+          openModal('<h2>Merge a backup into this workspace</h2><p class="small muted">Enter the passphrase of the backup you are merging in. It can differ from yours. Nothing changes until you review and confirm.</p><form id="merge-open-form" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="mg-pass">Passphrase of that backup</label><input type="password" id="mg-pass" autocomplete="current-password"></div><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Open and compare</button></div></form>');
+        } else if (input.id === "file-vault") {
           V.parseEnvelope(rd.result); pendingRestore = rd.result;
           openModal('<h2>Restore encrypted backup</h2><form id="restore-form" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="rs-pass">Passphrase of this backup</label><input type="password" id="rs-pass" autocomplete="current-password"></div><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Open backup</button></div></form>');
         } else if (input.id === "file-cityxo") {

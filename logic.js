@@ -587,6 +587,78 @@
     return out;
   }
 
+
+  /* ------------------------------------------------------------ merging two copies of the workspace */
+  function blankV(v) { return v === "" || v == null || v === 0 || (Array.isArray(v) && !v.length); }
+  function uniqLower(a, b) {
+    var seen = {}; return splitList(a).concat(splitList(b)).filter(function (v) { var k = lc(v); if (seen[k]) return false; seen[k] = true; return true; });
+  }
+  function unionLog(a, b, keyFn) {
+    var seen = {}, out = [];
+    (a || []).concat(b || []).forEach(function (x) { var k = keyFn(x); if (seen[k]) return; seen[k] = true; out.push(x); });
+    return out.sort(function (p, q) { return String(p.date || "").localeCompare(String(q.date || "")); });
+  }
+  function mergeNotes(a, b) { a = String(a || ""); b = String(b || ""); if (!b || a.indexOf(b) >= 0) return a; if (!a) return b; if (b.indexOf(a) >= 0) return b; return a + "\n" + b; }
+  // Combines two copies (mine, theirs). Nothing is lost: records only one side has are added, blanks are filled,
+  // lists and logs are unioned, and a field is a conflict only when both sides hold different real values.
+  // choices: { "<kind>:<id>:<field>": "theirs" }; anything not chosen keeps mine.
+  function mergeWorkspaces(mine, theirs, choices) {
+    choices = choices || {};
+    var out = JSON.parse(JSON.stringify(mine)), conflicts = [], stats = { addedCreators: 0, addedBrands: 0, addedCampaigns: 0, combined: 0 };
+    var cmap = {}, bmap = {};
+    function pick(kind, rec, label, field, a, b, setter) {
+      var key = kind + ":" + rec.id + ":" + field;
+      if (blankV(a) && !blankV(b)) { setter(b); return true; }
+      if (blankV(b) || a === b || String(a) === String(b)) return false;
+      conflicts.push({ key: key, kind: kind, label: label, field: field, mine: a, theirs: b });
+      if (choices[key] === "theirs") setter(b);
+      return false;
+    }
+    (theirs.creators || []).forEach(function (t) {
+      var m = out.creators.filter(function (x) { return x.id === t.id || (lc(x.handle) && lc(x.handle) === lc(t.handle)); })[0];
+      if (!m) { out.creators.push(JSON.parse(JSON.stringify(t))); cmap[t.id] = t.id; stats.addedCreators++; return; }
+      cmap[t.id] = m.id; var changed = false, label = m.name + " (@" + m.handle + ")";
+      ["name", "city", "email", "phone", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "vet", "availability"].forEach(function (f) {
+        if (pick("creator", m, label, f, m[f], t[f], function (v) { m[f] = v; })) changed = true;
+      });
+      if (m.status !== t.status) { if (t.status === "onboarded") { m.status = "onboarded"; changed = true; } }
+      if (String(t.lastContact || "") > String(m.lastContact || "")) { m.lastContact = t.lastContact; changed = true; }
+      ["niche", "languages", "tags", "pastBrands"].forEach(function (f) { var u = uniqLower(m[f], t[f]); if (u.length !== splitList(m[f]).length) changed = true; m[f] = u; });
+      var nn = mergeNotes(m.notes, t.notes); if (nn !== (m.notes || "")) { m.notes = nn; changed = true; }
+      var lg = unionLog(m.log, t.log, function (x) { return x.date + "|" + x.note; }); if (lg.length !== (m.log || []).length) { m.log = lg; changed = true; }
+      m.checklist = m.checklist || {}; Object.keys(t.checklist || {}).forEach(function (k) { if (t.checklist[k] && !m.checklist[k]) { m.checklist[k] = true; changed = true; } });
+      if (t.minor === true && m.minor !== true) { m.minor = true; changed = true; }
+      if (m.age == null && t.age != null) { m.age = t.age; changed = true; }
+      if (changed) stats.combined++;
+    });
+    (theirs.brands || []).forEach(function (t) {
+      var m = out.brands.filter(function (x) { return x.id === t.id || (lc(x.name) === lc(t.name) && lc(x.city) === lc(t.city)); })[0];
+      if (!m) { out.brands.push(JSON.parse(JSON.stringify(t))); bmap[t.id] = t.id; stats.addedBrands++; return; }
+      bmap[t.id] = m.id; var changed = false, label = m.name;
+      ["handle", "category", "city", "budgetBand", "stage", "nextFollowUp", "signalDate"].forEach(function (f) {
+        if (pick("brand", m, label, f, m[f], t[f], function (v) { m[f] = v; })) changed = true;
+      });
+      m.contact = m.contact || {}; ["name", "email", "phone"].forEach(function (f) { if (blankV(m.contact[f]) && !blankV((t.contact || {})[f])) { m.contact[f] = t.contact[f]; changed = true; } });
+      m.signals = m.signals || {}; Object.keys(t.signals || {}).forEach(function (k) { if (t.signals[k] && !m.signals[k]) { m.signals[k] = true; changed = true; } });
+      var cu = uniqLower(m.competitors, t.competitors); if (cu.length !== splitList(m.competitors).length) changed = true; m.competitors = cu;
+      if (String(t.lastTouch || "") > String(m.lastTouch || "")) { m.lastTouch = t.lastTouch; changed = true; }
+      var nn = mergeNotes(m.notes, t.notes); if (nn !== (m.notes || "")) { m.notes = nn; changed = true; }
+      var h = unionLog(m.history, t.history, function (x) { return x.date + "|" + x.type + "|" + x.note; }); if (h.length !== (m.history || []).length) { m.history = h; changed = true; }
+      if (changed) stats.combined++;
+    });
+    (theirs.campaigns || []).forEach(function (t) {
+      var tb = bmap[t.brandId] || t.brandId;
+      var m = out.campaigns.filter(function (x) { return x.id === t.id || (x.brandId === tb && lc(x.title) === lc(t.title)); })[0];
+      var tcr = (t.creatorIds || []).map(function (id) { return cmap[id] || id; });
+      if (!m) { var cp = JSON.parse(JSON.stringify(t)); cp.brandId = tb; cp.creatorIds = tcr; out.campaigns.push(cp); stats.addedCampaigns++; return; }
+      m.creatorIds = (m.creatorIds || []).concat(tcr).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
+      m.results = m.results || {};
+      Object.keys(t.results || {}).forEach(function (f) { pick("campaign", m, m.title, "results." + f, m.results[f], t.results[f], function (v) { m.results[f] = v; }); });
+    });
+    ["name", "owner", "email", "city"].forEach(function (f) { if (!out.agency[f] && theirs.agency && theirs.agency[f]) out.agency[f] = theirs.agency[f]; });
+    return { merged: out, conflicts: conflicts, stats: stats };
+  }
+
   function brandFromRow(r) {
     var sig = {};
     SIGNALS.forEach(function (s) { var v = lc(r[lc(s.key)] || r[s.key]); sig[s.key] = v === "1" || v === "yes" || v === "true" || v === "y"; });
@@ -638,7 +710,7 @@
   }
 
   return {
-    parseCityXO: parseCityXO, creatorIssues: creatorIssues, completeness: completeness, findDuplicates: findDuplicates, mergeCreators: mergeCreators, engagementBenchmark: engagementBenchmark, isMinor: isMinor, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
+    parseCityXO: parseCityXO, mergeWorkspaces: mergeWorkspaces, creatorIssues: creatorIssues, completeness: completeness, findDuplicates: findDuplicates, mergeCreators: mergeCreators, engagementBenchmark: engagementBenchmark, isMinor: isMinor, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
     num: num, lc: lc, splitList: splitList, median: median, daysBetween: daysBetween, todayISO: todayISO, addDays: addDays,
     fmtINR: fmtINR, fmtCompact: fmtCompact, uid: uid,
     signalScore: signalScore, creatorFit: creatorFit, engagementRate: engagementRate, matchCreators: matchCreators, leadPriority: leadPriority,
