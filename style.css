@@ -1,4 +1,5 @@
 :root{
+  color-scheme:light;
   --bg:#f4f2ec; --panel:#fff; --ink:#14181f; --muted:#667085; --line:#e5e1d6; --soft:#faf9f5;
   --accent:#0d7a64; --accent-2:#0a5f4e; --accent-soft:#e4f3ee;
   --hot:#c2410c; --hot-soft:#ffedd5; --warm:#a16207; --warm-soft:#fef3c7; --cold:#475569; --cold-soft:#e8ecf1;
