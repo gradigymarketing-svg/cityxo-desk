@@ -267,6 +267,8 @@
     ["niche", "languages", "tags", "pastBrands"].forEach(function (k) {
       var seenK = {}; m[k] = splitList(m[k]).concat(splitList(drop[k])).filter(function (v) { var key = lc(v); if (seenK[key]) return false; seenK[key] = true; return true; });
     });
+    m.social = Object.assign({}, drop.social || {}, keep.social || {});
+    Object.keys(m.social).forEach(function (k) { if (!m.social[k] && (drop.social || {})[k]) m.social[k] = drop.social[k]; });
     m.minor = isMinor(keep) || isMinor(drop);
     m.notes = [keep.notes, "Merged with @" + drop.handle + ".", drop.notes].filter(Boolean).join(" ");
     m.log = (keep.log || []).concat(drop.log || []);
@@ -402,6 +404,43 @@
     return { done: done, total: CHECKLIST.length, pct: Math.round(done / CHECKLIST.length * 100), missing: CHECKLIST.filter(function (i) { return !c[i.key]; }).map(function (i) { return i.label; }) };
   }
 
+
+  // Social profile links. Instagram comes from the handle; the rest are stored in creator.social.
+  var SOCIALS = [
+    { key: "instagram", label: "Instagram", short: "IG", hosts: ["instagram.com"], base: "https://www.instagram.com/" },
+    { key: "youtube", label: "YouTube", short: "YT", hosts: ["youtube.com", "youtu.be"], base: "https://www.youtube.com/@" },
+    { key: "facebook", label: "Facebook", short: "FB", hosts: ["facebook.com", "fb.com", "fb.me"], base: "https://www.facebook.com/" },
+    { key: "linkedin", label: "LinkedIn", short: "IN", hosts: ["linkedin.com"], base: "https://www.linkedin.com/in/" },
+    { key: "x", label: "X (Twitter)", short: "X", hosts: ["x.com", "twitter.com"], base: "https://x.com/" },
+    { key: "website", label: "Website", short: "Web", hosts: null, base: "" }
+  ];
+  // Returns a safe https URL for a pasted link or a bare handle, or "" when it can't be trusted.
+  function socialUrl(key, value) {
+    var def = SOCIALS.filter(function (d) { return d.key === key; })[0]; var v = String(value == null ? "" : value).trim();
+    if (!def || !v) return "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^https?:\/\//i.test(v)) return "";   // javascript:, data: etc.
+    if (!/^https?:\/\//i.test(v) && /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(v) && (def.key === "website" || (def.hosts || []).some(function (h) { return v.toLowerCase().replace(/^www\./, "").indexOf(h) === 0; }))) v = "https://" + v;
+    if (/^https?:\/\//i.test(v)) {
+      var u; try { u = new URL(v); } catch (e) { return ""; }
+      if (u.username || u.password) return "";
+      var host = u.hostname.toLowerCase().replace(/^www\.|^m\./, "");
+      if (def.hosts && !def.hosts.some(function (h) { return host === h || host.slice(-h.length - 1) === "." + h; })) return "";
+      if (!def.hosts && host.indexOf(".") < 0) return "";
+      u.protocol = "https:"; return u.href;
+    }
+    var h = v.replace(/^@/, "");
+    if (!def.base || !/^[A-Za-z0-9._-]{1,60}$/.test(h)) return "";
+    return def.base + h;
+  }
+  function socialLinks(c) {
+    var out = []; if (!c) return out;
+    SOCIALS.forEach(function (d) {
+      var raw = d.key === "instagram" ? c.handle : (c.social || {})[d.key];
+      var url = socialUrl(d.key, raw); if (url) out.push({ key: d.key, label: d.label, short: d.short, url: url });
+    });
+    return out;
+  }
+
   function validateCreator(c, opts) {
     var errs = [];
     if (!c.name || !String(c.name).trim()) errs.push("Name is required.");
@@ -411,6 +450,10 @@
     if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) errs.push("Email looks invalid.");
     ["avgViews", "rateReel", "rateStory", "rateStatic"].forEach(function (k) {
       if (c[k] !== undefined && c[k] !== "" && num(c[k], -1) < 0) errs.push(k + " must be a positive number.");
+    });
+    SOCIALS.forEach(function (d) {
+      var v = d.key === "instagram" ? "" : (c.social || {})[d.key];
+      if (v && !socialUrl(d.key, v)) errs.push(d.label + " link or username looks wrong. Paste the profile link or just the username.");
     });
     return errs;
   }
@@ -529,7 +572,8 @@
       niche: splitList(r.niche), city: r.city || "", languages: splitList(r.languages || r.language),
       followers: num(r.followers), avgViews: num(r.avg_views || r.avgviews), avgEngagements: num(r.avg_engagements),
       rateReel: num(r.rate_reel || r.reel_rate), rateStory: num(r.rate_story || r.story_rate), rateStatic: num(r.rate_static),
-      email: r.email || "", phone: r.phone || "", status: "onboarded", checklist: {}, notes: r.notes || "", createdAt: todayISO()
+      email: r.email || "", phone: r.phone || "", status: "onboarded", checklist: {}, notes: r.notes || "", createdAt: todayISO(),
+      social: { youtube: r.youtube || "", facebook: r.facebook || "", linkedin: r.linkedin || "", x: r.x || r.twitter || "", website: r.website || "" }
     };
   }
 
@@ -627,6 +671,7 @@
       var nn = mergeNotes(m.notes, t.notes); if (nn !== (m.notes || "")) { m.notes = nn; changed = true; }
       var lg = unionLog(m.log, t.log, function (x) { return x.date + "|" + x.note; }); if (lg.length !== (m.log || []).length) { m.log = lg; changed = true; }
       m.checklist = m.checklist || {}; Object.keys(t.checklist || {}).forEach(function (k) { if (t.checklist[k] && !m.checklist[k]) { m.checklist[k] = true; changed = true; } });
+      Object.keys(t.social || {}).forEach(function (k) { m.social = m.social || {}; if (t.social[k] && !m.social[k]) { m.social[k] = t.social[k]; changed = true; } });
       if (t.minor === true && m.minor !== true) { m.minor = true; changed = true; }
       if (m.age == null && t.age != null) { m.age = t.age; changed = true; }
       if (changed) stats.combined++;
@@ -710,7 +755,7 @@
   }
 
   return {
-    parseCityXO: parseCityXO, mergeWorkspaces: mergeWorkspaces, creatorIssues: creatorIssues, completeness: completeness, findDuplicates: findDuplicates, mergeCreators: mergeCreators, engagementBenchmark: engagementBenchmark, isMinor: isMinor, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
+    SOCIALS: SOCIALS, socialUrl: socialUrl, socialLinks: socialLinks, parseCityXO: parseCityXO, mergeWorkspaces: mergeWorkspaces, creatorIssues: creatorIssues, completeness: completeness, findDuplicates: findDuplicates, mergeCreators: mergeCreators, engagementBenchmark: engagementBenchmark, isMinor: isMinor, STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
     num: num, lc: lc, splitList: splitList, median: median, daysBetween: daysBetween, todayISO: todayISO, addDays: addDays,
     fmtINR: fmtINR, fmtCompact: fmtCompact, uid: uid,
     signalScore: signalScore, creatorFit: creatorFit, engagementRate: engagementRate, matchCreators: matchCreators, leadPriority: leadPriority,

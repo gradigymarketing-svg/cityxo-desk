@@ -32,6 +32,7 @@ The Creators page is a small influencer CRM that runs in your browser (and stays
 - Filters for status, city, niche, tag and vetting decision; search; sorting; 50 per page.
 - Data-health chips: no stats, no rate, minors, possible duplicates, bad email, no niche, not vetted.
 - Select many creators, then tag, set status, set vetting or availability, mark contacted, export or delete in one go.
+- Social buttons on every creator (Instagram from the handle, plus YouTube, Facebook, LinkedIn, X and website). Paste a link or just a username; links open in a new tab and only safe https addresses are accepted.
 - Edit followers, average views and Reel rate straight in the table.
 - Duplicate finder (same phone or email) with a merge that fills the gaps.
 - Per-creator tags, past brand partners, vetting decision (proceed, conditional, drop), availability and a contact log.

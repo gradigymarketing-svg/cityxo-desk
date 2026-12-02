@@ -16,6 +16,10 @@
   function today() { return D.todayISO(); }
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
   function titleCase(s) { return String(s || "").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
+  function socialBtns(c, short) {
+    var l = D.socialLinks(c); if (!l.length) return "";
+    return '<span class="socs no-print">' + l.map(function (x) { return '<a class="soc ' + x.key + '" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer" title="Open ' + esc(x.label) + ' in a new tab" aria-label="Open ' + esc(c.name) + "'s " + esc(x.label) + ' in a new tab">' + esc(short ? x.short : x.label) + "</a>"; }).join("") + "</span>";
+  }
   function handleLink(h) { return h ? "@" + esc(String(h).replace(/^@/, "")) : ""; }
   function fmtDate(iso) {
     if (!iso) return "";
@@ -497,14 +501,14 @@
       var badges = (c.status === "onboarded" ? '<span class="badge b-ok">Onboarded</span>' : '<span class="badge b-warm">Invited</span>') +
         (iss.indexOf("minor") >= 0 ? ' <span class="badge b-bad">Minor</span>' : "") + (iss.indexOf("dup") >= 0 ? ' <span class="badge b-warm">Duplicate?</span>' : "") +
         (c.vet ? ' <span class="badge ' + (c.vet === "proceed" ? "b-ok" : c.vet === "drop" ? "b-bad" : "b-warm") + '">' + titleCase(c.vet) + "</span>" : "") + (c.availability === "busy" ? ' <span class="badge b-muted">Busy</span>' : "");
-      return '<tr><td><input type="checkbox" data-change="cr-sel" data-id="' + esc(c.id) + '" aria-label="Select ' + esc(c.name) + '"' + (u.sel[c.id] ? " checked" : "") + '></td><td><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + badges + "</div></td>" +
+      return '<tr><td><input type="checkbox" data-change="cr-sel" data-id="' + esc(c.id) + '" aria-label="Select ' + esc(c.name) + '"' + (u.sel[c.id] ? " checked" : "") + '></td><td><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + badges + "</div>" + socialBtns(c, true) + "</td>" +
         "<td>" + D.splitList(c.niche).map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + '<div class="small muted">' + esc(c.city) + "</div>" + D.splitList(c.tags).map(function (n) { return '<span class="chip plain">#' + esc(n) + "</span>"; }).join("") + "</td><td>" + inl(c, "followers", "Followers") + "</td><td>" + inl(c, "avgViews", "Average views") + "</td><td>" + inl(c, "rateReel", "Reel rate") +
         '</td><td style="min-width:90px"><div class="small">' + pc + '%</div><div class="progress"><i style="width:' + pc + '%"></i></div></td><td class="small">' + (c.lastContact ? esc(fmtDate(c.lastContact)) : '<span class="muted">never</span>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" + pager;
   }
   function creatorsCSV(list) {
-    return D.toCSV(list.map(function (c) { return Object.assign({}, c, { niche: (c.niche || []).join(";"), languages: (c.languages || []).join(";"), tags: (c.tags || []).join(";"), pastBrands: (c.pastBrands || []).join(";") }); }),
-      ["name", "handle", "niche", "city", "languages", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "email", "phone", "status", "tags", "vet", "availability", "pastBrands", "lastContact", "notes"]);
+    return D.toCSV(list.map(function (c) { return Object.assign({}, c, { niche: (c.niche || []).join(";"), languages: (c.languages || []).join(";"), tags: (c.tags || []).join(";"), pastBrands: (c.pastBrands || []).join(";"), instagram_url: (D.socialLinks(c)[0] || {}).url || "", youtube: (c.social || {}).youtube || "", facebook: (c.social || {}).facebook || "", linkedin: (c.social || {}).linkedin || "", x: (c.social || {}).x || "", website: (c.social || {}).website || "" }); }),
+      ["name", "handle", "niche", "city", "languages", "followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic", "email", "phone", "status", "tags", "vet", "availability", "pastBrands", "lastContact", "notes", "instagram_url", "youtube", "facebook", "linkedin", "x", "website"]);
   }
   function selectedCreators() { return S.creators.filter(function (c) { return ui.creators.sel[c.id]; }); }
   function dedupeModal() {
@@ -523,7 +527,10 @@
       inp("cf-lang", "languages", "Languages", (c.languages || []).join(", "), "text", 'placeholder="hindi, english"') + inp("cf-fol", "followers", "Followers *", c.followers || "", "number", 'min="0"') +
       inp("cf-views", "avgViews", "Average Reel views (last 10 Reels)", c.avgViews || "", "number", 'min="0"') + inp("cf-eng", "avgEngagements", "Average likes+comments+saves+shares per Reel", c.avgEngagements || "", "number", 'min="0"') +
       inp("cf-rr", "rateReel", "Rate per Reel (INR)", c.rateReel || "", "number", 'min="0"') + inp("cf-rs", "rateStory", "Rate per Story (INR)", c.rateStory || "", "number", 'min="0"') +
-      inp("cf-email", "email", "Email", c.email, "email") + inp("cf-phone", "phone", "Phone / WhatsApp", c.phone) + "</div>";
+      inp("cf-email", "email", "Email", c.email, "email") + inp("cf-phone", "phone", "Phone / WhatsApp", c.phone) +
+      inp("cf-yt", "s_youtube", "YouTube (link or username)", (c.social || {}).youtube, "text", 'placeholder="youtube.com/@name"') + inp("cf-fb", "s_facebook", "Facebook (link or username)", (c.social || {}).facebook) +
+      inp("cf-li", "s_linkedin", "LinkedIn (link or username)", (c.social || {}).linkedin) + inp("cf-x", "s_x", "X / Twitter (link or username)", (c.social || {}).x) +
+      inp("cf-web", "s_website", "Website / link-in-bio", (c.social || {}).website, "text", 'placeholder="https://"') + "</div>";
   }
   function readCreator(form) {
     var f = new FormData(form);
@@ -531,7 +538,8 @@
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").trim().replace(/^@/, ""), niche: D.splitList(f.get("niche")), city: String(f.get("city") || "").trim(),
       languages: D.splitList(f.get("languages")), followers: D.num(f.get("followers")), avgViews: D.num(f.get("avgViews")), avgEngagements: D.num(f.get("avgEngagements")),
       rateReel: D.num(f.get("rateReel")), rateStory: D.num(f.get("rateStory")), rateStatic: Math.round(D.num(f.get("rateReel")) * 0.6),
-      email: String(f.get("email") || "").trim(), phone: String(f.get("phone") || "").trim(), notes: f.get("notes") !== null ? f.get("notes") : undefined, status: f.get("status") || undefined
+      email: String(f.get("email") || "").trim(), phone: String(f.get("phone") || "").trim(),
+      social: { youtube: String(f.get("s_youtube") || "").trim(), facebook: String(f.get("s_facebook") || "").trim(), linkedin: String(f.get("s_linkedin") || "").trim(), x: String(f.get("s_x") || "").trim(), website: String(f.get("s_website") || "").trim() }, notes: f.get("notes") !== null ? f.get("notes") : undefined, status: f.get("status") || undefined
     }, extra = {};
     if (f.get("tags") !== null) { extra.tags = D.splitList(f.get("tags")); extra.pastBrands = D.splitList(f.get("pastBrands")); extra.vet = String(f.get("vet") || ""); extra.availability = String(f.get("availability") || ""); }
     return Object.assign(base, extra);
@@ -547,7 +555,7 @@
     var rc = D.rateCheck(c, onb), pr = D.checklistProgress(c);
     var er = D.engagementRate(c);
     var past = S.campaigns.filter(function (cp) { return cp.creatorIds.indexOf(c.id) >= 0; });
-    var h = '<div class="page-head no-print"><div><h1>' + esc(c.name) + sampleBadge(c) + "</h1><p>" + handleLink(c.handle) + " · " + (c.status === "onboarded" ? "Onboarded" : "Invited, not yet onboarded") + '</p></div><div class="row"><a class="btn" href="#/creators">Back</a><button class="btn danger" data-act="creator-del" data-id="' + esc(c.id) + '">Delete</button></div></div>';
+    var h = '<div class="page-head no-print"><div><h1>' + esc(c.name) + sampleBadge(c) + "</h1><p>" + handleLink(c.handle) + " · " + (c.status === "onboarded" ? "Onboarded" : "Invited, not yet onboarded") + "</p>" + socialBtns(c, false) + '</div><div class="row"><a class="btn" href="#/creators">Back</a><button class="btn danger" data-act="creator-del" data-id="' + esc(c.id) + '">Delete</button></div></div>';
     h += '<div class="split"><div class="no-print"><form id="creator-edit-form" data-id="' + esc(c.id) + '" class="card" novalidate><h2>Details</h2><div id="form-errs"></div>' + creatorFields(c) +
       '<div class="field"><label class="f" for="cf-status">Status</label><select id="cf-status" name="status"><option value="invited"' + (c.status === "invited" ? " selected" : "") + '>Invited</option><option value="onboarded"' + (c.status === "onboarded" ? " selected" : "") + '>Onboarded</option></select></div>' +
       '<h3 style="margin-top:6px">Agency tracking</h3><div class="fgrid"><div class="field"><label class="f" for="cf-tags">Tags (comma separated)</label><input type="text" id="cf-tags" name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="top, jabalpur-food"></div><div class="field"><label class="f" for="cf-past">Past brand partners (comma separated)</label><input type="text" id="cf-past" name="pastBrands" value="' + esc((c.pastBrands || []).join(", ")) + '" placeholder="used to flag competitor conflicts"></div>' +
