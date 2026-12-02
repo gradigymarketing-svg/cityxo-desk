@@ -90,9 +90,11 @@
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
     b.brands.forEach(function (x) {
       x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
+      x.contacts = Array.isArray(x.contacts) ? x.contacts : []; x.touches = Array.isArray(x.touches) ? x.touches : []; x.onboarding = x.onboarding && typeof x.onboarding === "object" ? x.onboarding : {}; x.brief = x.brief && typeof x.brief === "object" ? x.brief : {}; x.trigger = x.trigger || ""; x.doNotContact = !!x.doNotContact;
+      if (!x.contacts.length && (x.contact.name || x.contact.email || x.contact.phone)) x.contacts = [{ id: D.uid("ct"), name: x.contact.name || "", role: "", phone: x.contact.phone || "", email: x.contact.email || "", handle: "", source: "", primary: true, optOut: false }];
     });
     b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; x.tags = x.tags || []; x.pastBrands = x.pastBrands || []; x.vet = x.vet || ""; x.availability = x.availability || ""; x.lastContact = x.lastContact || ""; x.log = x.log || []; });
-    b.campaigns.forEach(function (x) { x.results = x.results || {}; x.creatorIds = x.creatorIds || []; });
+    b.campaigns.forEach(function (x) { x.results = x.results || {}; x.creatorIds = x.creatorIds || []; x.deals = x.deals && typeof x.deals === "object" ? x.deals : {}; x.headline = x.headline || "views"; x.reportSent = x.reportSent || ""; x.renewalDone = !!x.renewalDone; });
     return b;
   }
   var S = null;                 // decrypted workspace; null while locked
@@ -220,13 +222,13 @@
     side.style.display = ""; $("#app").style.display = ""; main.style.padding = ""; main.style.maxWidth = "";
     var due = D.followUpsDue(S.brands, today()).length;
     side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div><div class="ws-switch">' + esc(S.agency.name || "Your agency") + '</div><nav class="nav">' + NAV.map(function (n) {
-      var on = r.name === n[0] || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
+      var on = r.name === n[0] || (n[0] === "pipeline" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, data: viewData, admin: viewAdmin };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
-    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
+    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "pipeline" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
     main.innerHTML = '<header class="topbar no-print"><div class="crumb">Workspace <span>/</span> ' + esc(t) + '</div><label class="gsearch"><span aria-hidden="true">&#8981;</span><input id="gsearch" type="search" placeholder="Search creators or brands, then press Enter" aria-label="Search creators and brands" autocomplete="off"></label><div class="top-actions"><span class="av tone-0 sm nom" title="' + esc(S.agency.owner || "You") + '">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + "</span></div></header>" + '<div class="page">' + body + "</div>";
     document.title = t + " - dealdesk";
@@ -234,6 +236,7 @@
     if (r.name === "creators") renderCreatorList();
     if (r.name === "pitch") updatePitchPreview();
     if (r.name === "campaign") bindCampaign();
+    if (r.name === "brand") renderBriefPreview();
   }
   window.addEventListener("hashchange", function () { closeModal(); render(); window.scrollTo(0, 0); });
 
@@ -279,6 +282,7 @@
       var p = D.checklistProgress(c);
       return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><div class="who">' + avatar(c, "photo", "sm") + '<a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + '</b></a></div><span class="small muted">' + p.done + "/" + p.total + '</span></div><div class="progress"><i style="width:' + p.pct + '%"></i></div></div>';
     }).join("") : '<p class="muted">Every creator has a complete checklist.</p>') + "</div></div>";
+    h += dashboardExtras();
     return h;
   }
   function stat(n, label, cls) { return '<div class="card stat ' + (cls || "") + '"><div class="n">' + esc(n) + '</div><div class="l">' + esc(label) + "</div></div>"; }
@@ -317,7 +321,7 @@
     el.innerHTML = items.map(function (x) {
       var b = x.b, p = x.p;
       var stale = p.signal.ageDays > 60 ? '<span class="badge b-warm" title="Signals were noted a while ago">Signals ' + p.signal.ageDays + " days old</span> " : "";
-      return '<article class="lead"><div><div class="title">' + avatar(b, "logo", "sm") + '<b>' + esc(b.name) + "</b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(titleCase(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
+      return '<article class="lead"><div><div class="title">' + avatar(b, "logo", "sm") + '<b><a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a></b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(titleCase(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
         (b.stage === "pitched" ? ' <span class="badge b-muted">Already pitched</span>' : "") + "</div>" +
         '<div>' + (p.signal.reasons.length ? p.signal.reasons.map(function (r) { return '<span class="chip">' + esc(r) + "</span>"; }).join("") : '<span class="muted small">No signals ticked yet. Edit the brand to add what you have noticed.</span>') + "</div>" +
         '<div class="small muted" style="margin-top:6px">' + stale + (p.matches.length ? "Best fit: " + p.matches.map(function (m) { return esc(m.creator.name) + " (" + m.score + ")"; }).join(", ") : "No creator fits yet. Add creators or adjust the category.") + "</div>" +
@@ -339,6 +343,7 @@
       '<div class="field"><label class="f" for="bf-band">Likely budget (per campaign, INR)</label><select id="bf-band" name="budgetBand">' + bands.map(function (c) { return '<option value="' + c + '"' + (b.budgetBand === c ? " selected" : "") + ">" + (c === "unknown" ? "Not sure" : c.replace("<", "Under ").replace("L", " lakh").replace("k", "k")) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="bf-lang">Languages</label><input type="text" id="bf-lang" name="languages" value="' + esc((b.languages || []).join(", ")) + '" placeholder="hindi, english"></div>' +
       '<div class="field"><label class="f" for="bf-comp">Competitor brands (comma separated)</label><input type="text" id="bf-comp" name="competitors" value="' + esc((b.competitors || []).join(", ")) + '" placeholder="used to flag creators who promoted them"></div>' +
+      '<div class="field"><label class="f" for="bf-trig">Why now (what just happened)</label><input type="text" id="bf-trig" name="trigger" value="' + esc(b.trigger) + '" placeholder="the new outlet opening next month"></div><div class="field"><label class="f" for="bf-cp">Contact WhatsApp or phone</label><input type="text" id="bf-cp" name="contactPhone" value="' + esc(b.contact.phone) + '" inputmode="tel"></div>' +
       '<div class="field"><label class="f" for="bf-cn">Contact name</label><input type="text" id="bf-cn" name="contactName" value="' + esc(b.contact.name) + '"></div>' +
       '<div class="field"><label class="f" for="bf-ce">Contact email</label><input type="email" id="bf-ce" name="contactEmail" value="' + esc(b.contact.email) + '"></div></div>' +
       '<div class="field"><label class="f">Signals you have noticed</label><div class="checks">' + D.SIGNALS.map(function (s) {
@@ -357,13 +362,20 @@
     var b = id ? byId(S.brands, id) : null;
     var obj = {
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").replace(/^@/, "").trim(), category: f.get("category"), city: String(f.get("city") || "").trim(),
-      budgetBand: f.get("budgetBand"), languages: D.splitList(f.get("languages")), contact: { name: String(f.get("contactName") || "").trim(), email: String(f.get("contactEmail") || "").trim(), phone: b && b.contact ? b.contact.phone : "" },
+      budgetBand: f.get("budgetBand"), languages: D.splitList(f.get("languages")), contact: { name: String(f.get("contactName") || "").trim(), email: String(f.get("contactEmail") || "").trim(), phone: String(f.get("contactPhone") || "").trim() }, trigger: String(f.get("trigger") || "").trim(),
       signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), logo: safeImg(String(f.get("logo") || "")), signals: {}
     };
     D.SIGNALS.forEach(function (s) { obj.signals[s.key] = f.get("sig_" + s.key) === "on"; });
     var errs = D.validateBrand(obj); if (errs.length) return showErrs(errs);
+    var target = b;
     if (b) Object.assign(b, obj);
-    else S.brands.push(Object.assign({ id: D.uid("br"), stage: "lead", lastTouch: "", nextFollowUp: "", history: [], createdAt: today() }, obj));
+    else { target = Object.assign({ id: D.uid("br"), stage: "lead", lastTouch: "", nextFollowUp: "", history: [], touches: [], onboarding: {}, brief: {}, contacts: [], doNotContact: false, createdAt: today() }, obj); S.brands.push(target); }
+    if (obj.contact.name || obj.contact.email || obj.contact.phone) {
+      target.contacts = target.contacts || []; var pcx = D.primaryContact(target);
+      if (pcx && pcx.id) { pcx.name = obj.contact.name; pcx.email = obj.contact.email; pcx.phone = obj.contact.phone; }
+      else target.contacts.unshift({ id: D.uid("ct"), name: obj.contact.name, role: "", phone: obj.contact.phone, email: obj.contact.email, handle: "", source: "", primary: true, optOut: false });
+      D.syncPrimary(target);
+    }
     save(); closeModal(); render(); toast("Brand saved");
   }
 
@@ -376,9 +388,10 @@
     $("#out-text").textContent = text;
     $$('input[name=tone]').forEach(function (r) { r.onchange = function () { outreachModal(b, r.value); }; });
     $("#out-copy").onclick = function () { copyText(text, "Message copied"); };
-    $("#out-sent").onclick = function () { copyText(text, "Copied. Brand moved to Pitched with a follow-up in 4 days."); markPitched(b, "Outreach sent."); closeModal(); render(); };
+    $("#out-sent").onclick = function () { copyText(text, "Copied. Brand moved to Pitched. Next follow-up in 3 days."); markPitched(b, "Outreach sent."); closeModal(); render(); };
   }
   function markPitched(b, note) {
+    if (b.stage === "lead" && !(b.touches || []).length) { D.applyTouch(b, "instagram", note || "", today()); save(); return; }
     b.stage = b.stage === "lead" ? "pitched" : b.stage; b.lastTouch = today(); b.nextFollowUp = D.addDays(today(), 4);
     b.history.push(D.stageHistoryEntry("pitched", note || "", today())); save();
   }
@@ -393,7 +406,7 @@
       var items = S.brands.filter(function (b) { return b.stage === s; });
       return '<section class="col" aria-label="' + D.STAGE_LABEL[s] + '"><h3>' + D.STAGE_LABEL[s] + "<span>" + items.length + "</span></h3>" + items.map(function (b) {
         var dueNow = b.nextFollowUp && b.nextFollowUp <= t && s !== "won" && s !== "lost";
-        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + esc(b.name) + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" +
+        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + '<a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a>" + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" +
           (b.lastTouch ? '<div class="small muted">Last touch ' + relDay(b.lastTouch) + "</div>" : "") +
           (b.nextFollowUp && s !== "won" && s !== "lost" ? '<div class="small ' + (dueNow ? "due" : "muted") + '">Follow up ' + relDay(b.nextFollowUp) + "</div>" : "") +
           '<select aria-label="Move ' + esc(b.name) + ' to stage" data-change="stage" data-id="' + esc(b.id) + '">' + D.STAGES.map(function (x) { return '<option value="' + x + '"' + (x === s ? " selected" : "") + ">" + D.STAGE_LABEL[x] + "</option>"; }).join("") + "</select>" +
@@ -420,6 +433,8 @@
       '<div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
   }
   function followUpModal(b) {
+    var cst = D.cadenceState(b, today());
+    if ((b.touches || []).length && !cst.done) return touchModal(b, cst.key);
     var days = b.lastTouch ? D.daysBetween(b.lastTouch, today()) : 0;
     var text = D.followUpLine(b, days);
     openModal('<h2>Follow up with ' + esc(b.name) + '</h2><pre class="copy" id="fu-text"></pre><div class="foot"><button class="btn" data-act="close">Close</button><button class="btn primary" id="fu-copy">Copy and push follow-up by 3 days</button></div>');
@@ -664,16 +679,17 @@
     h += '<div class="split"><form id="cp-form" class="card no-print" novalidate><div id="form-errs"></div><div class="fgrid"><div class="field"><label class="f" for="cp-brand">Brand *</label><select id="cp-brand" name="brandId" data-cp="1"><option value="">Choose</option>' + S.brands.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === cp.brandId ? " selected" : "") + ">" + esc(b.name) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="cp-title">Campaign title *</label><input type="text" id="cp-title" name="title" value="' + esc(cp.title) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-start">Start</label><input type="date" id="cp-start" name="start" value="' + esc(cp.start) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-end">End</label><input type="date" id="cp-end" name="end" value="' + esc(cp.end) + '" data-cp="1"></div>' +
       n("cp-budget", "budget", "Total spend (INR)", cp.budget) + "</div>" +
-      '<div class="field"><label class="f">Creators</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="cr_' + esc(c.id) + '" data-cp="1"' + (cp.creatorIds.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + "</div></div>" +
+      '<div class="field"><label class="f">Creators</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="cr_' + esc(c.id) + '" data-cp="1"' + (cp.creatorIds.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + '</div></div><div id="cp-deals"></div>' +
       "<h3>Results</h3><div class=\"fgrid three\">" + n("r-reach", "reach", "Accounts reached", cp.results.reach) + n("r-views", "views", "Views", cp.results.views) + n("r-likes", "likes", "Likes", cp.results.likes) + n("r-comments", "comments", "Comments", cp.results.comments) + n("r-saves", "saves", "Saves", cp.results.saves) + n("r-shares", "shares", "Shares / sends", cp.results.shares) + n("r-clicks", "clicks", "Link clicks", cp.results.clicks) + n("r-sales", "sales", "Sales attributed (INR)", cp.results.sales) + "</div>" +
-      '<div class="field"><label class="f" for="cp-quote">Brand quote (only if they said it and agreed to share it)</label><input type="text" id="cp-quote" name="quote" value="' + esc(cp.quote) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-learn">What worked</label><textarea id="cp-learn" name="learnings" data-cp="1">' + esc(cp.learnings) + '</textarea></div><button class="btn primary" type="submit">Save campaign</button></form>' +
-      '<div class="card"><h2>Case study</h2><div id="cp-preview"></div></div></div>';
+      '<div class="field"><label class="f" for="cp-quote">Brand quote (only if they said it and agreed to share it)</label><input type="text" id="cp-quote" name="quote" value="' + esc(cp.quote) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-learn">What worked</label><textarea id="cp-learn" name="learnings" data-cp="1">' + esc(cp.learnings) + '</textarea></div>' +
+      '<h3>Reporting and renewal</h3><div class="fgrid"><div class="field"><label class="f" for="cp-head">Headline number for the client</label><select id="cp-head" name="headline" data-cp="1">' + [["views", "Views"], ["reach", "Accounts reached"], ["clicks", "Link clicks"], ["sales", "Sales attributed"], ["codes", "Promo code uses"]].map(function (o) { return '<option value="' + o[0] + '"' + ((cp.headline || "views") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></div><div class="field"><label class="f" for="cp-rs">Report sent on</label><input type="date" id="cp-rs" name="reportSent" value="' + esc(cp.reportSent || "") + '" data-cp="1"></div></div><div class="checks" style="margin-bottom:12px"><label class="check"><input type="checkbox" name="renewalDone" data-cp="1"' + (cp.renewalDone ? " checked" : "") + '> Next round discussed (clears the renewal reminder)</label></div><button class="btn primary" type="submit">Save campaign</button></form>' +
+      '<div><div class="card"><h2>Case study</h2><div id="cp-preview"></div></div><div class="card" id="cp-report-card" style="margin-top:16px"><h2>Client report</h2><pre class="copy" id="cp-report"></pre><div class="row no-print" style="margin-top:12px"><button class="btn primary" data-act="report-print">Print / Save as PDF</button><button class="btn" data-act="report-copy">Copy report</button></div></div></div></div>';
     return h;
   }
   var campaignCurrent = null;
   function campaignDraft() {
     var q = route().query, b = q.get("b");
-    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, quote: "", learnings: "" };
+    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, quote: "", learnings: "", deals: {}, headline: "views", reportSent: "", renewalDone: false };
   }
   function readCampaign() {
     var form = $("#cp-form"); if (!form) return campaignCurrent;
@@ -682,6 +698,8 @@
     cp.creatorIds = S.creators.filter(function (c) { return f.get("cr_" + c.id) === "on"; }).map(function (c) { return c.id; });
     ["reach", "views", "likes", "comments", "saves", "shares", "clicks", "sales"].forEach(function (k) { cp.results[k] = D.num(f.get(k)); });
     cp.quote = String(f.get("quote") || "").trim(); cp.learnings = String(f.get("learnings") || "").trim();
+    cp.headline = f.get("headline") || "views"; cp.reportSent = f.get("reportSent") || ""; cp.renewalDone = f.get("renewalDone") === "on";
+    readDeals(cp, f);
     return cp;
   }
   function renderCampaignPreview() {
@@ -692,8 +710,207 @@
       .filter(function (t) { return t[0] != null && t[0] > 0; });
     el.innerHTML = '<div class="tiles">' + (tiles.length ? tiles.map(function (t) { return '<div class="tile"><div class="n">' + t[2](t[0]) + '</div><div class="l">' + t[1] + "</div></div>"; }).join("") : '<div class="muted">Enter results to see numbers.</div>') + '</div><pre class="copy" id="cp-text"></pre><div class="row no-print" style="margin-top:12px"><button class="btn primary" data-act="print">Print / Save as PDF</button><button class="btn" data-act="cp-copy">Copy text</button></div>';
     $("#cp-text").textContent = D.caseStudyText(cp, b, cs, S.agency);
+    renderCampaignExtras();
   }
-  function bindCampaign() { renderCampaignPreview(); }
+  function bindCampaign() { renderDeals(); renderCampaignPreview(); }
+
+  /* ---------------------------------------------------------------- brand page: contacts, outreach cadence, onboarding, brief */
+  function printSection(sel) {
+    var el = $(sel); if (!el) return;
+    document.body.classList.add("printing"); el.classList.add("print-target");
+    var done = function () { document.body.classList.remove("printing"); el.classList.remove("print-target"); window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done); window.print();
+  }
+  function extLink(url, label, cls) { return url ? '<a class="' + (cls || "btn sm") + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : ""; }
+  function contactLinks(c, text, subject) {
+    return extLink(D.waLink(c.phone, text), "WhatsApp") + extLink(D.mailLink(c.email, subject || "", text || ""), "Email") + (c.handle ? extLink(D.socialUrl("instagram", c.handle), "Instagram") : "");
+  }
+  function viewBrand(r) {
+    var b = byId(S.brands, r.id);
+    if (!b) return '<div class="empty"><h3>Brand not found</h3><a class="btn" href="#/pipeline">Back to pipeline</a></div>';
+    var t = today(), cs = D.cadenceState(b, t), op = D.onboardProgress(b), hist = D.brandCreatorHistory(b, S.campaigns, S.creators);
+    var cps = S.campaigns.filter(function (c) { return c.brandId === b.id; });
+    var igUrl = b.handle ? D.socialUrl("instagram", b.handle) : "";
+    var h = '<div class="page-head"><div><h1>' + avatar(b, "logo", "xl") + esc(b.name) + sampleBadge(b) + "</h1><p>" + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + " · " + D.STAGE_LABEL[b.stage] +
+      (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + (igUrl ? '<div class="row">' + extLink(igUrl, "@" + esc(String(b.handle).replace(/^@/, ""))) + "</div>" : "") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Build proposal</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
+    h += '<div class="grid g2">';
+    /* contacts */
+    h += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Contacts</h2><button class="btn sm no-print" data-act="contact-new" data-id="' + esc(b.id) + '">Add contact</button></div>' +
+      ((b.contacts || []).length ? b.contacts.map(function (c) {
+        return '<div class="crow"><div><b>' + esc(c.name || "Unnamed") + "</b>" + (c.role ? ' <span class="chip plain">' + esc(c.role) + "</span>" : "") + (c.primary ? ' <span class="badge b-ok">Decision-maker</span>' : "") + (c.optOut ? ' <span class="badge b-hot">Opted out</span>' : "") +
+          '<div class="small muted">' + [c.phone, c.email, c.handle ? "@" + String(c.handle).replace(/^@/, "") : ""].filter(Boolean).map(esc).join(" · ") + '</div></div><div class="row no-print">' + (c.optOut ? "" : contactLinks(c)) +
+          '<button class="btn sm" data-act="contact-edit" data-id="' + esc(b.id) + '" data-cid="' + esc(c.id) + '">Edit</button></div></div>';
+      }).join("") : '<p class="muted">No contacts yet. Add the decision-maker and one day-to-day person.</p>') +
+      '<p class="hint">Reach the person who signs, and keep a second contact so the deal does not stall. Record only what you need and where you found it.</p></div>';
+    /* sequence */
+    h += '<div class="card"><h2>Outreach sequence</h2><div class="steps">' + D.CADENCE.map(function (s, i) {
+      var tc = (b.touches || [])[i], cls = tc ? "done" : (!cs.done && cs.step === i ? "next" : "todo");
+      var note = tc ? "Sent " + fmtDate(tc.date) + " via " + esc(D.CHANNELS[tc.channel] || tc.channel) : (cls === "next" ? (cs.started ? '<span class="' + (cs.overdue ? "due" : "") + '">Due ' + relDay(cs.due) + "</span>" : "Not started") : "Day " + s.day);
+      return '<div class="step ' + cls + '"><span class="dot">' + (tc ? "&#10003;" : i + 1) + "</span><div><b>" + s.label + '</b><div class="small muted">' + note + "</div></div></div>";
+    }).join("") + "</div>" +
+      (cs.done ? '<p class="small muted">' + esc(cs.reason) + ".</p>" : '<div class="row no-print" style="margin-top:10px"><button class="btn primary" data-act="touch-open" data-id="' + esc(b.id) + '" data-key="' + cs.key + '">' + (cs.started ? "Open: " : "Start: ") + cs.label + "</button></div>") +
+      '<div class="row no-print" style="margin-top:8px"><button class="btn sm" data-act="touch-open" data-id="' + esc(b.id) + '" data-key="yes">Message after a yes</button><button class="btn sm ' + (b.doNotContact ? "" : "danger ghost") + '" data-act="dnc-toggle" data-id="' + esc(b.id) + '">' + (b.doNotContact ? "Allow contact again" : "Mark do not contact") + "</button></div>" +
+      '<p class="hint">Day 1, 3, 7 and 12. The sequence stops when the brand replies. Marking a message as sent sets the next follow-up date.</p>' +
+      ((b.touches || []).length ? '<h3>Touches</h3><div class="small">' + b.touches.slice().reverse().map(function (x) { return '<div style="padding:4px 0;border-bottom:1px solid var(--line)"><b>' + fmtDate(x.date) + "</b> · " + esc(D.CHANNELS[x.channel] || x.channel) + (x.note ? " · " + esc(x.note) : "") + "</div>"; }).join("") + "</div>" : "") + "</div>";
+    /* onboarding */
+    h += '<div class="card"><h2>Client onboarding</h2><div class="progress" style="margin-bottom:10px"><i style="width:' + op.pct + '%"></i></div><div class="small muted" style="margin-bottom:8px">' + op.done + " of " + op.total + " steps done</div>" +
+      D.ONBOARD_STEPS.map(function (s) {
+        var o = (b.onboarding || {})[s.key] || {};
+        return '<div class="obrow"><label class="check"><input type="checkbox" data-change="ob-check" data-id="' + esc(b.id) + '" data-key="' + s.key + '"' + (o.done ? " checked" : "") + '> <span><b>' + esc(s.label) + '</b><span class="small muted" style="display:block">' + esc(s.hint) + '</span></span></label><input type="date" class="inl" data-change="ob-due" data-id="' + esc(b.id) + '" data-key="' + s.key + '" value="' + esc(o.due || "") + '" aria-label="Due date for ' + esc(s.label) + '"></div>';
+      }).join("") + "</div>";
+    /* history + campaigns */
+    h += '<div class="card"><h2>Creators and campaigns</h2>' + (cps.length ? cps.map(function (cp) { return '<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="#/campaign/' + esc(cp.id) + '"><b>' + esc(cp.title) + '</b></a> <span class="small muted">' + (cp.start ? fmtDate(cp.start) : "") + "</span></div>"; }).join("") : '<p class="muted">No campaigns yet.</p>') +
+      "<h3>Creators who already know this brand</h3>" + (hist.length ? hist.map(function (x) { return '<div class="who" style="padding:5px 0">' + avatar(x.creator, "photo", "sm") + '<div><a href="#/creator/' + esc(x.creator.id) + '"><b>' + esc(x.creator.name) + '</b></a><div class="small muted">' + esc(x.why) + "</div></div></div>"; }).join("") + '<p class="hint">A creator who already posts for this brand is a warm way in.</p>' : '<p class="muted small">None yet. Add the brand to a creator\'s past partners to track this.</p>') + "</div>";
+    h += "</div>";
+    /* brief */
+    var br = b.brief || {};
+    h += '<div class="split" style="margin-top:16px"><form id="brief-form" class="card no-print" data-id="' + esc(b.id) + '" novalidate><h2>Creator brief</h2>' + D.BRIEF_FIELDS.map(function (f) {
+      return '<div class="field"><label class="f" for="bf_' + f[0] + '">' + f[1] + '</label><textarea id="bf_' + f[0] + '" name="' + f[0] + '" data-brief="1" rows="2">' + esc(br[f[0]] || "") + "</textarea></div>";
+    }).join("") + '<button class="btn primary" type="submit">Save brief</button></form><div class="card" id="brief-doc"><h2>Brief preview</h2><pre class="copy" id="brief-pre"></pre><div class="row no-print" style="margin-top:12px"><button class="btn primary" data-act="brief-print">Print / Save as PDF</button><button class="btn" data-act="brief-copy" data-id="' + esc(b.id) + '">Copy brief</button></div></div></div>';
+    return h;
+  }
+  function readBrief() {
+    var f = $("#brief-form"); if (!f) return null; var o = {};
+    D.BRIEF_FIELDS.forEach(function (x) { o[x[0]] = String(f.elements[x[0]].value || "").trim(); });
+    return o;
+  }
+  function renderBriefPreview() {
+    var pre = $("#brief-pre"), form = $("#brief-form"); if (!pre || !form) return;
+    var b = byId(S.brands, form.getAttribute("data-id")); if (!b) return;
+    pre.textContent = D.briefText(b, S.agency, readBrief());
+  }
+  function contactModal(b, c) {
+    c = c || { primary: !(b.contacts || []).length };
+    openModal('<h2>' + (c.id ? "Edit contact" : "Add contact") + '</h2><form id="contact-form" data-id="' + esc(b.id) + '" data-cid="' + esc(c.id || "") + '" novalidate><div id="form-errs"></div><div class="fgrid">' +
+      '<div class="field"><label class="f" for="ct-n">Name *</label><input type="text" id="ct-n" name="name" value="' + esc(c.name) + '"></div><div class="field"><label class="f" for="ct-r">Role</label><input type="text" id="ct-r" name="role" value="' + esc(c.role) + '" placeholder="Owner, GM, marketing"></div>' +
+      '<div class="field"><label class="f" for="ct-p">WhatsApp or phone</label><input type="text" id="ct-p" name="phone" value="' + esc(c.phone) + '" inputmode="tel"></div><div class="field"><label class="f" for="ct-e">Email</label><input type="email" id="ct-e" name="email" value="' + esc(c.email) + '"></div>' +
+      '<div class="field"><label class="f" for="ct-h">Instagram handle</label><input type="text" id="ct-h" name="handle" value="' + esc(c.handle) + '"></div><div class="field"><label class="f" for="ct-s">Where you found this contact</label><input type="text" id="ct-s" name="source" value="' + esc(c.source) + '" placeholder="Brand bio, website, referral"></div></div>' +
+      '<div class="checks"><label class="check"><input type="checkbox" name="primary"' + (c.primary ? " checked" : "") + '> Decision-maker (main contact)</label><label class="check"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + '> Asked not to be contacted</label></div>' +
+      '<div class="foot">' + (c.id ? '<button type="button" class="btn danger ghost" data-act="contact-del" data-id="' + esc(b.id) + '" data-cid="' + esc(c.id) + '">Remove</button>' : "") + '<button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save contact</button></div></form>');
+  }
+  function submitContact(f) {
+    var b = byId(S.brands, f.getAttribute("data-id")), fd = new FormData(f), cid = f.getAttribute("data-cid"); if (!b) return;
+    var o = { name: String(fd.get("name") || "").trim(), role: String(fd.get("role") || "").trim(), phone: String(fd.get("phone") || "").trim(), email: String(fd.get("email") || "").trim(), handle: String(fd.get("handle") || "").replace(/^@/, "").trim(), source: String(fd.get("source") || "").trim(), primary: fd.get("primary") === "on", optOut: fd.get("optOut") === "on" };
+    var errs = []; if (!o.name) errs.push("Name is required."); if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) errs.push("Email looks invalid.");
+    if (errs.length) return showErrs(errs);
+    b.contacts = b.contacts || [];
+    var c = cid ? byId(b.contacts, cid) : null;
+    if (c) Object.assign(c, o); else { c = Object.assign({ id: D.uid("ct") }, o); b.contacts.push(c); }
+    if (o.primary) b.contacts.forEach(function (x) { x.primary = x.id === c.id; });
+    else if (!b.contacts.some(function (x) { return x.primary; })) b.contacts[0].primary = true;
+    D.syncPrimary(b); save(); closeModal(); render(); toast("Contact saved");
+  }
+  function touchModal(b, key, state) {
+    state = state || { channel: "instagram", proof: "", kind: "dm" };
+    var msgs = D.touchMessages(b, S.agency, { proof: state.proof }), m = msgs[key] || msgs.first, pc = D.primaryContact(b);
+    var text = state.kind === "email" ? m.email : m.dm;
+    var stepIdx = D.CADENCE.map(function (s) { return s.key; }).indexOf(key);
+    openModal('<h2>' + esc(m.label) + " for " + esc(b.name) + "</h2>" +
+      (b.doNotContact || pc.optOut ? '<div class="callout bad" role="alert">This brand or contact is marked do not contact. Do not send this.</div>' : "") +
+      '<div class="row" style="margin-bottom:10px"><label class="check"><input type="radio" name="kind" value="dm"' + (state.kind === "dm" ? " checked" : "") + '> Short message (DM or WhatsApp)</label><label class="check"><input type="radio" name="kind" value="email"' + (state.kind === "email" ? " checked" : "") + '> Email</label></div>' +
+      (key === "first" || key === "proof" ? '<div class="field"><label class="f" for="tm-proof">One proof point (optional)</label><input type="text" id="tm-proof" value="' + esc(state.proof) + '" placeholder="We got 18K views for a Jabalpur cafe with 3 local creators"><div class="hint">Use a real result only. If you have none yet, leave it blank.</div></div>' : "") +
+      (state.kind === "email" ? '<div class="small muted">Subject: ' + esc(m.emailSubject) + "</div>" : "") +
+      '<pre class="copy" id="tm-text"></pre><p class="hint">Edit before sending: add one detail only you would know. Personal messages get replies.</p>' +
+      '<div class="field"><label class="f" for="tm-ch">Sent via</label><select id="tm-ch">' + Object.keys(D.CHANNELS).map(function (k) { return '<option value="' + k + '"' + (state.channel === k ? " selected" : "") + ">" + D.CHANNELS[k] + "</option>"; }).join("") + "</select></div>" +
+      '<div class="row no-print">' + contactLinks(pc, text, m.emailSubject) + '<button class="btn" id="tm-copy">Copy</button></div>' +
+      '<div class="foot"><button class="btn" data-act="close">Close</button>' + (stepIdx >= 0 ? '<button class="btn primary" id="tm-sent">Mark as sent</button>' : "") + "</div>");
+    $("#tm-text").textContent = text;
+    $$('input[name=kind]').forEach(function (r) { r.onchange = function () { touchModal(b, key, { channel: $("#tm-ch").value, proof: ($("#tm-proof") || {}).value || state.proof, kind: r.value }); }; });
+    var pf = $("#tm-proof"); if (pf) pf.onchange = function () { touchModal(b, key, { channel: $("#tm-ch").value, proof: pf.value, kind: state.kind }); };
+    $("#tm-copy").onclick = function () { copyText(text, "Message copied"); };
+    var sent = $("#tm-sent"); if (sent) sent.onclick = function () {
+      if (b.doNotContact || pc.optOut) { toast("Marked do not contact.", true); return; }
+      var st = D.applyTouch(b, $("#tm-ch").value, "", today()); save(); closeModal(); render();
+      toast(st.done ? "Marked as sent. Sequence finished." : "Marked as sent. Next: " + st.label + " " + relDay(st.due) + ".");
+    };
+  }
+
+  /* campaign deals */
+  function renderDeals() {
+    var el = $("#cp-deals"); if (!el || !campaignCurrent) return;
+    var cp = campaignCurrent; cp.deals = cp.deals || {};
+    if (!cp.creatorIds.length) { el.innerHTML = ""; return; }
+    function fld(id, k, label, type, val, extra) { return '<div class="field"><label class="f" for="dl-' + esc(id) + "-" + k + '">' + label + '</label><input type="' + type + '" id="dl-' + esc(id) + "-" + k + '" name="dl:' + esc(id) + ":" + k + '" value="' + esc(val == null ? "" : val) + '" data-cp="1"' + (extra || "") + "></div>"; }
+    function chk(id, k, label, on) { return '<label class="check"><input type="checkbox" name="dl:' + esc(id) + ":" + k + '" data-cp="1"' + (on ? " checked" : "") + "> " + label + "</label>"; }
+    el.innerHTML = '<h3>Deals, usage rights and payments</h3><div id="cp-issues"></div>' + cp.creatorIds.map(function (id) {
+      var c = byId(S.creators, id); if (!c) return "";
+      var x = cp.deals[id] || {};
+      return '<div class="deal"><div class="who">' + avatar(c, "photo", "sm") + "<b>" + esc(c.name) + '</b> <span class="badge ' + (c.checklist && c.checklist.consent ? "b-ok" : "b-warm") + '">' + (c.checklist && c.checklist.consent ? "Consent to share profile" : "No consent recorded") + '</span></div><div class="fgrid three">' +
+        fld(id, "fee", "Fee (INR)", "number", x.fee || "", ' min="0"') + '<div class="field"><label class="f" for="dl-' + esc(id) + '-usage">Usage rights</label><select id="dl-' + esc(id) + '-usage" name="dl:' + esc(id) + ':usage" data-cp="1">' + Object.keys(D.USAGE).map(function (k) { return '<option value="' + k + '"' + ((x.usage || "none") === k ? " selected" : "") + ">" + D.USAGE[k] + "</option>"; }).join("") + "</select></div>" +
+        fld(id, "usageEnd", "Rights end", "date", x.usageEnd || "") + fld(id, "exclusivity", "Exclusivity (who, how long)", "text", x.exclusivity || "") + fld(id, "code", "Promo code", "text", x.code || "") + fld(id, "codeUses", "Code uses", "number", x.codeUses || "", ' min="0"') + "</div>" +
+        fld(id, "postUrl", "Post link", "text", x.postUrl || "", ' placeholder="https://"') +
+        '<div class="checks">' + chk(id, "advancePaid", "Advance paid", x.advancePaid) + chk(id, "approved", "Content approved", x.approved) + chk(id, "posted", "Posted", x.posted) + chk(id, "disclosureOk", "Disclosure checked", x.disclosureOk) + chk(id, "balancePaid", "Balance paid", x.balancePaid) + "</div></div>";
+    }).join("");
+  }
+  function readDeals(cp, f) {
+    cp.deals = cp.deals || {};
+    cp.creatorIds.forEach(function (id) {
+      if (!f.has("dl:" + id + ":usage")) return;   // section not drawn yet: keep what is stored
+      var x = cp.deals[id] = cp.deals[id] || {};
+      ["exclusivity", "code", "postUrl", "usageEnd"].forEach(function (k) { x[k] = String(f.get("dl:" + id + ":" + k) || "").trim(); });
+      x.usage = D.USAGE[f.get("dl:" + id + ":usage")] ? f.get("dl:" + id + ":usage") : "none";
+      x.fee = D.num(f.get("dl:" + id + ":fee")); x.codeUses = D.num(f.get("dl:" + id + ":codeUses"));
+      ["advancePaid", "approved", "posted", "disclosureOk", "balancePaid"].forEach(function (k) { x[k] = f.get("dl:" + id + ":" + k) === "on"; });
+    });
+  }
+  function renderIssues(cp) {
+    var el = $("#cp-issues"); if (!el) return;
+    var tot = D.dealTotals(cp), is = D.dealIssues(cp, today());
+    el.innerHTML = '<div class="tiles"><div class="tile"><div class="n">' + D.fmtINR(tot.fee) + '</div><div class="l">Creator fees</div></div><div class="tile"><div class="n">' + D.fmtINR(tot.paid) + '</div><div class="l">Paid so far</div></div><div class="tile"><div class="n">' + D.fmtINR(tot.due) + '</div><div class="l">Still to pay</div></div></div>' +
+      is.map(function (i) { var c = byId(S.creators, i.id); return '<div class="callout ' + (i.level === "bad" ? "bad" : "warn") + '"><b>' + esc(c ? c.name : "Creator") + ":</b> " + esc(i.text) + "</div>"; }).join("");
+  }
+  function renderCampaignExtras() {
+    renderIssues(campaignCurrent);
+    var el = $("#cp-report"); if (!el) return;
+    var cp = campaignCurrent, b = byId(S.brands, cp.brandId), cs = cp.creatorIds.map(function (id) { return byId(S.creators, id); }).filter(Boolean);
+    el.textContent = D.clientReportText(cp, b, cs, S.agency);
+  }
+
+  /* ---------------------------------------------------------------- dashboard extras */
+  function dashboardExtras() {
+    var t = today(), after = D.afterCampaign(S.campaigns, t), alerts = [];
+    S.campaigns.forEach(function (cp) { D.dealIssues(cp, t).filter(function (i) { return i.level === "bad" || /not paid|ends/.test(i.text); }).forEach(function (i) { alerts.push({ cp: cp, i: i }); }); });
+    if (!after.length && !alerts.length) return "";
+    return '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>After the campaign</h2>' + (after.length ? after.slice(0, 6).map(function (x) {
+      var b = byId(S.brands, x.cp.brandId);
+      return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(b ? b.name : "Brand") + '</b><div class="small ' + (x.kind === "report" ? "due" : "muted") + '">' + (x.kind === "report" ? "Send the report for " : "Propose the next round after ") + esc(x.cp.title) + "</div></div><a class=\"btn sm\" href=\"#/campaign/" + esc(x.cp.id) + '">Open</a></div>';
+    }).join("") : '<p class="muted">Nothing waiting.</p>') + '</div><div class="card"><h2>Contract and payment alerts</h2>' + (alerts.length ? alerts.slice(0, 6).map(function (x) {
+      var c = byId(S.creators, x.i.id); return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>' + esc(c ? c.name : "Creator") + '</b> <span class="small muted">' + esc(x.cp.title) + '</span><div class="small ' + (x.i.level === "bad" ? "due" : "muted") + '">' + esc(x.i.text) + "</div></div>";
+    }).join("") : '<p class="muted">No open alerts.</p>') + "</div></div>";
+  }
+
+  /* feature events (kept apart from the main switch) */
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act]"); if (!t || !S) return;
+    var act = t.getAttribute("data-act"), id = t.getAttribute("data-id"), b = id ? byId(S.brands, id) : null;
+    if (act === "touch-open" && b) { e.preventDefault(); touchModal(b, t.getAttribute("data-key") || "first"); }
+    else if (act === "contact-new" && b) { e.preventDefault(); contactModal(b); }
+    else if (act === "contact-edit" && b) { e.preventDefault(); contactModal(b, byId(b.contacts || [], t.getAttribute("data-cid"))); }
+    else if (act === "contact-del" && b) { e.preventDefault(); var cid = t.getAttribute("data-cid"); confirmBox("Remove this contact?", "Remove", function () { b.contacts = (b.contacts || []).filter(function (x) { return x.id !== cid; }); if (b.contacts.length && !b.contacts.some(function (x) { return x.primary; })) b.contacts[0].primary = true; D.syncPrimary(b); save(); closeModal(); render(); toast("Contact removed"); }, true); }
+    else if (act === "dnc-toggle" && b) { e.preventDefault(); if (b.doNotContact) { b.doNotContact = false; save(); render(); toast("Contact allowed again"); } else confirmBox("Mark " + b.name + " as do not contact? Outreach messages will be blocked and follow-ups cleared.", "Mark", function () { b.doNotContact = true; b.nextFollowUp = ""; b.history.push(D.stageHistoryEntry("note", "Marked do not contact.", today())); save(); render(); toast("Marked do not contact"); }); }
+    else if (act === "brief-copy" && b) { e.preventDefault(); copyText(D.briefText(b, S.agency, readBrief()), "Brief copied"); }
+    else if (act === "brief-print") { e.preventDefault(); printSection("#brief-doc"); }
+    else if (act === "report-copy") { e.preventDefault(); copyText($("#cp-report").textContent, "Report copied"); }
+    else if (act === "report-print") { e.preventDefault(); printSection("#cp-report-card"); }
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target, ch = t.getAttribute && t.getAttribute("data-change"); if (!S || !ch) return;
+    if (ch === "ob-check" || ch === "ob-due") {
+      var b = byId(S.brands, t.getAttribute("data-id")), k = t.getAttribute("data-key"); if (!b) return;
+      b.onboarding = b.onboarding || {}; var o = b.onboarding[k] = b.onboarding[k] || {};
+      if (ch === "ob-check") { o.done = t.checked; o.doneOn = t.checked ? today() : ""; } else o.due = t.value;
+      save(); if (ch === "ob-check") render();
+    }
+  });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!S || !t.getAttribute) return;
+    if (t.getAttribute("data-brief")) renderBriefPreview();
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target; if (!S) return;
+    if (f.id === "contact-form") submitContact(f);
+    else if (f.id === "brief-form") { var b = byId(S.brands, f.getAttribute("data-id")); if (b) { b.brief = readBrief(); save(); toast("Brief saved"); } }
+  });
 
   /* ---------------------------------------------------------------- lock screen, unlock, auto-lock */
   var gateNote = "", failCount = 0, blockedUntil = 0, idleTimer = null, lastActive = Date.now(), idleBound = false;
@@ -936,7 +1153,7 @@
       case "cp-copy": copyText($("#cp-text").textContent, "Case study copied"); break;
       case "print": window.print(); break;
       case "pitch-copy": if (lastPitch) copyText(lastPitch.text, "Pitch copied"); break;
-      case "pitch-sent": { var pb = byId(S.brands, ui.pitch.brandId); if (pb) { if (pb.stage === "lead") { markPitched(pb, "Pitch with creator plan sent."); toast("Marked as pitched. Follow-up in 4 days."); } else toast("This brand is already past the Lead stage."); } break; }
+      case "pitch-sent": { var pb = byId(S.brands, ui.pitch.brandId); if (pb) { if (pb.stage === "lead") { markPitched(pb, "Pitch with creator plan sent."); toast("Marked as pitched. Follow-up in 3 days."); } else toast("This brand is already past the Lead stage."); } break; }
       case "creator-new": creatorModal(); break;
       case "cr-quality": ui.creators.quality = t.getAttribute("data-q") || ""; ui.creators.page = 1; renderCreatorList(); break;
       case "cr-page": ui.creators.page = parseInt(t.getAttribute("data-p"), 10) || 1; renderCreatorList(); window.scrollTo(0, 0); break;
@@ -1012,7 +1229,7 @@
     if (t.id === "ad-q") { ui.admin.q = t.value; ui.admin.n = 50; var ar2 = $("#ad-rows"); if (ar2) ar2.innerHTML = adminRows(); }
     else if (t.id === "cr-q") { ui.creators.q = t.value; renderCreatorList(); }
     else if (t.getAttribute && t.getAttribute("data-pitch")) { readPitchInputs(); updatePitchPreview(); }
-    else if (t.getAttribute && t.getAttribute("data-cp")) { renderCampaignPreview(); }
+    else if (t.getAttribute && t.getAttribute("data-cp")) { var isCr = /^cr_/.test(t.name || ""); renderCampaignPreview(); if (isCr) { renderDeals(); renderCampaignPreview(); } }
   });
   document.addEventListener("submit", function (e) {
     var f = e.target; e.preventDefault();

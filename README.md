@@ -35,6 +35,10 @@ The Creators page is a small influencer CRM that runs in your browser (and stays
 - Social buttons on every creator (Instagram from the handle, plus YouTube, Facebook, LinkedIn, X and website). Paste a link or just a username; links open in a new tab and only safe https addresses are accepted.
 - Profile photo for each creator and logo for each brand (PNG, JPG or WebP). Images are shrunk on your device and saved inside the encrypted workspace; nothing is uploaded anywhere.
 - Admin page: workspace health, security status (failed unlock attempts, last unlock, last backup), this-device details and a searchable, exportable activity log. The log is stored inside the encrypted workspace. A browser-only app cannot see IP addresses; that needs a server.
+- **Brand page** (open any brand from Pipeline or Radar): several contacts per brand with WhatsApp, email and Instagram buttons, a "why now" trigger note, a Day 1, 3, 7, 12 outreach sequence with ready-made messages, a 10-step client onboarding checklist, and a printable creator brief with disclosure wording.
+- **Deals and payments** (inside a campaign): per-creator fee, advance and balance, usage rights and end date, exclusivity, disclosure check, promo code and uses, with alerts on the dashboard.
+- **Client report and renewals**: a printable report built around one headline number, and reminders to send the report and propose the next round.
+- Do-not-contact flags stop outreach messages. Reminders appear when you open the app; a static page cannot send them while closed.
 - Edit followers, average views and Reel rate straight in the table.
 - Duplicate finder (same phone or email) with a merge that fills the gaps.
 - Per-creator tags, past brand partners, vetting decision (proceed, conditional, drop), availability and a contact log.

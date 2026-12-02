@@ -374,6 +374,10 @@
       lines.push("Implied cost per 1,000 views: " + fmtINR(cpm));
     }
     lines.push("");
+    lines.push("How we measure: a promo code or link per creator, plus views, reach and engagement from each post's own insights.");
+    lines.push("");
+    lines.push("How we measure: a promo code or link per creator, plus views, reach and engagement from each post's own insights.");
+    lines.push("");
     lines.push("Next step: confirm creators and dates, then we send briefs and agreements.");
     return { text: lines.join("\n"), totalCost: totalCost, fee: fee, total: grand, totalViews: totalViews, cpm: cpm, items: perCreator };
   }
@@ -526,6 +530,213 @@
     if (!m.views && !m.engagements && !m.clicks && !m.sales) L.push("- Add results to see them here.");
     if (campaign.quote) { L.push(""); L.push("In the brand's words: \"" + campaign.quote + "\""); }
     if (campaign.learnings) { L.push(""); L.push("What worked: " + campaign.learnings); }
+    return L.join("\n");
+  }
+
+  /* ------------------------------------------------------------ outreach cadence, onboarding, brief, deals */
+  var CADENCE = [
+    { day: 0, key: "first", label: "First touch" },
+    { day: 3, key: "bump", label: "Bump" },
+    { day: 7, key: "proof", label: "New proof point" },
+    { day: 12, key: "breakup", label: "Break-up note" }
+  ];
+  var CHANNELS = { instagram: "Instagram DM", whatsapp: "WhatsApp", email: "Email", call: "Call", visit: "Visit" };
+  var ONBOARD_STEPS = [
+    { key: "kickoff", label: "Kickoff call", hint: "Confirm the one goal, budget, dates, city and audience." },
+    { key: "headline", label: "Agree the headline number", hint: "One number that defines success: cost per sale, code uses, or reach." },
+    { key: "assets", label: "Collect brand inputs", hint: "Logo, handle, offers, dos and don'ts, product or menu, hashtag, approver." },
+    { key: "shortlist", label: "Client approves creator shortlist", hint: "Send 5 to 8 profiles; client picks 3 to 5." },
+    { key: "agreement", label: "Agreement signed", hint: "Scope, price, advance, usage rights, exclusivity, approvals, disclosure." },
+    { key: "brief", label: "Brief sent and confirmed by creators", hint: "One page, confirmed in writing." },
+    { key: "tracking", label: "Promo codes or tracking set up", hint: "A code or link per creator, and a way to count walk-ins." },
+    { key: "approvals", label: "Drafts approved, posts live", hint: "Check disclosure and links on every post." },
+    { key: "report", label: "Report sent", hint: "Results against the headline number, within a week of the last post." },
+    { key: "renewal", label: "Next round proposed", hint: "Propose the next round while the results are fresh." }
+  ];
+  var USAGE = { none: "Not agreed yet", organic: "Creator's page only", brandorganic: "Brand's own pages (organic)", paid: "Paid ads", };
+  var BRIEF_FIELDS = [
+    ["goal", "Goal"], ["message", "Key message"], ["mustSay", "Must say"], ["mustAvoid", "Must avoid"],
+    ["deliverables", "Deliverables"], ["dates", "Dates and approval deadline"], ["tags", "Tag, hashtag and location"], ["extra", "Anything else"]
+  ];
+
+  function firstName(s) { return String(s || "").trim().split(/\s+/)[0] || ""; }
+  function primaryContact(b) {
+    var cs = (b && b.contacts) || [];
+    for (var i = 0; i < cs.length; i++) if (cs[i].primary) return cs[i];
+    return cs[0] || (b && b.contact) || {};
+  }
+  function syncPrimary(b) {
+    var p = primaryContact(b);
+    b.contact = { name: p.name || "", email: p.email || "", phone: p.phone || "" };
+    return b;
+  }
+  function onlyDigits(s) { return String(s || "").replace(/\D/g, ""); }
+  function waLink(phone, text) {
+    var d = onlyDigits(phone); if (!d) return "";
+    if (d.length === 10) d = "91" + d;
+    if (d.length < 11 || d.length > 15) return "";
+    return "https://wa.me/" + d + (text ? "?text=" + encodeURIComponent(text) : "");
+  }
+  function mailLink(email, subject, body) {
+    email = String(email || "").trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return "";
+    return "mailto:" + email + "?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || "");
+  }
+  /* The cadence only runs for a brand that has been touched at least once and has not replied. */
+  function cadenceState(b, today) {
+    today = today || todayISO();
+    var t = (b.touches || []);
+    if (b.doNotContact) return { done: true, reason: "Do not contact", step: t.length };
+    if (b.stage === "won" || b.stage === "lost") return { done: true, reason: "Closed", step: t.length };
+    if (b.stage === "replied" || b.stage === "negotiating") return { done: true, reason: "Replied, so the sequence stops", step: t.length };
+    if (t.length >= CADENCE.length) return { done: true, reason: "Sequence finished", step: t.length };
+    var step = t.length, first = t.length ? t[0].date : today;
+    var due = addDays(first, CADENCE[step].day);
+    return { done: false, step: step, label: CADENCE[step].label, key: CADENCE[step].key, due: due, overdue: !!t.length && due <= today, started: t.length > 0 };
+  }
+  /* Records one touch and sets the next follow-up date from the cadence. */
+  function applyTouch(b, channel, note, today) {
+    today = today || todayISO();
+    b.touches = b.touches || []; b.history = b.history || [];
+    var idx = b.touches.length;
+    b.touches.push({ date: today, channel: CHANNELS[channel] ? channel : "instagram", step: idx < CADENCE.length ? CADENCE[idx].key : "extra", note: note || "" });
+    b.lastTouch = today;
+    if (b.stage === "lead") b.stage = "pitched";
+    b.history.push(stageHistoryEntry("touch", (idx < CADENCE.length ? CADENCE[idx].label : "Extra touch") + " via " + (CHANNELS[channel] || "Instagram DM") + (note ? ": " + note : "") + ".", today));
+    var st = cadenceState(b, today);
+    b.nextFollowUp = st.done ? "" : st.due;
+    return st;
+  }
+  function touchMessages(b, agency, opts) {
+    opts = opts || {};
+    var c = primaryContact(b), n = firstName(c.name), hi = n ? "Hi " + n + "," : "Hi,";
+    var brand = b.name || "your brand", city = b.city || "your city";
+    var why = String(b.trigger || "").trim();
+    var who = (agency && agency.owner ? agency.owner + ", " : "") + (agency && agency.name ? agency.name : "");
+    var noticed = why ? "I noticed " + why + "." : "I have been following " + brand + " on Instagram.";
+    var proof = String(opts.proof || "").trim();
+    var offer = "We work with local " + city + " creators. A small test with 3 to 5 of them, with reach and walk-ins measured, can show quickly if it works for " + brand + ".";
+    var out = {};
+    out.first = {
+      label: "First touch",
+      dm: hi + " " + noticed + " " + (proof ? proof + " " : "") + offer + " Would you be open to a 20-minute call this week or next?" + (who ? "\n" + who : ""),
+      emailSubject: brand + ": 3 local creators" + (why ? " for " + why.replace(/^(the|a|an) /i, "") : ""),
+      email: hi + "\n\n" + noticed + (proof ? " " + proof : "") + "\n\n" + offer + "\n\nDo you have 20 minutes this week or next?\n\n" + who
+    };
+    out.bump = {
+      label: "Bump",
+      dm: hi + " bumping this up in case it got buried. Still happy to share a creator shortlist for " + brand + ".",
+      emailSubject: "Re: " + brand + ": 3 local creators",
+      email: hi + "\n\nBumping this up in case it got buried. Still happy to share the creator shortlist for " + brand + ".\n\n" + who
+    };
+    out.proof = {
+      label: "New proof point",
+      dm: hi + " one quick example: " + (proof || "[a short result from a campaign you ran, or a creator who already posts for a similar brand]") + " Happy to show how that could work for " + brand + ".",
+      emailSubject: "Re: " + brand + ": 3 local creators",
+      email: hi + "\n\nOne quick example: " + (proof || "[a short result from a campaign you ran, or a creator who already posts for a similar brand]") + "\n\nHappy to show how that could work for " + brand + ".\n\n" + who
+    };
+    out.breakup = {
+      label: "Break-up note",
+      dm: hi + " I will stop here so I do not clutter your inbox. If creators become a priority for " + brand + ", message me and I will send the shortlist.",
+      emailSubject: "Re: " + brand + ": 3 local creators",
+      email: hi + "\n\nI will stop here so I do not clutter your inbox. If creators become a priority for " + brand + ", reply and I will send the shortlist.\n\n" + who
+    };
+    out.yes = {
+      label: "After a yes",
+      dm: hi + " thanks for the time. I am sending a one-page plan with creators, dates and price. Reply with questions and I will adjust it.",
+      emailSubject: brand + ": creator plan",
+      email: hi + "\n\nThanks for the time. I am sending a one-page plan with creators, dates and price. Reply with questions and I will adjust it.\n\n" + who
+    };
+    return out;
+  }
+  function onboardProgress(b) {
+    var o = (b && b.onboarding) || {}, done = 0;
+    ONBOARD_STEPS.forEach(function (s) { if (o[s.key] && o[s.key].done) done++; });
+    return { done: done, total: ONBOARD_STEPS.length, pct: Math.round(done / ONBOARD_STEPS.length * 100) };
+  }
+  function briefText(b, agency, brief) {
+    brief = brief || b.brief || {};
+    var L = ["Creator brief: " + (b.name || "Brand"), agency && agency.name ? "From " + agency.name : "", ""];
+    BRIEF_FIELDS.forEach(function (f) { if (String(brief[f[0]] || "").trim()) { L.push(f[1]); L.push(String(brief[f[0]]).trim()); L.push(""); } });
+    L.push("Disclosure");
+    L.push("This is a paid or gifted collaboration. Label the post clearly as an advertisement, for example with #ad or #collab, at the start of the caption and on screen for video. A note in your bio does not count. Do not use filters that change how the product looks.");
+    L.push("");
+    L.push("Approval");
+    L.push("Send the draft for approval before posting. Do not post until it is approved.");
+    return L.filter(function (x, i, a) { return !(x === "" && a[i - 1] === ""); }).join("\n").trim();
+  }
+  /* Deals: one per creator per campaign. */
+  function dealIssues(cp, today) {
+    today = today || todayISO();
+    var out = [], d = cp.deals || {};
+    (cp.creatorIds || []).forEach(function (id) {
+      var x = d[id] || {}, name = x._name || id;
+      if (x.posted && !x.disclosureOk) out.push({ id: id, level: "bad", text: "Posted but disclosure not checked" });
+      if (x.approved && !x.balancePaid && num(x.fee) > 0) out.push({ id: id, level: "warn", text: "Approved but balance not paid" });
+      if (!x.usage || x.usage === "none") out.push({ id: id, level: "warn", text: "Usage rights not agreed" });
+      if (x.usage && x.usage !== "none" && x.usage !== "organic" && x.usageEnd && x.usageEnd < today) out.push({ id: id, level: "bad", text: "Usage rights ended " + x.usageEnd + "; stop reusing the content" });
+      else if (x.usageEnd && x.usageEnd >= today && daysBetween(today, x.usageEnd) <= 30) out.push({ id: id, level: "warn", text: "Usage rights end " + x.usageEnd });
+    });
+    return out;
+  }
+  function dealTotals(cp) {
+    var d = cp.deals || {}, fee = 0, paid = 0, codeUses = 0;
+    (cp.creatorIds || []).forEach(function (id) {
+      var x = d[id] || {}, f = num(x.fee);
+      fee += f; if (x.advancePaid) paid += f / 2; if (x.balancePaid) paid += f / 2;
+      codeUses += num(x.codeUses);
+    });
+    return { fee: fee, paid: Math.round(paid), due: Math.round(fee - paid), codeUses: codeUses };
+  }
+  /* After a campaign: a report is due 14 days after it ends, a renewal talk 7 days after the report goes out. */
+  function afterCampaign(campaigns, today) {
+    today = today || todayISO();
+    var out = [];
+    (campaigns || []).forEach(function (cp) {
+      if (cp.renewalDone) return;
+      if (cp.reportSent) { var due = addDays(cp.reportSent, 7); if (due <= today) out.push({ cp: cp, kind: "renewal", due: due }); }
+      else if (cp.end) { var d2 = addDays(cp.end, 7); if (d2 <= today) out.push({ cp: cp, kind: "report", due: d2 }); }
+    });
+    return out.sort(function (a, b) { return a.due < b.due ? -1 : 1; });
+  }
+  function brandCreatorHistory(b, campaigns, creators) {
+    var ids = {}, out = [];
+    (campaigns || []).forEach(function (cp) { if (cp.brandId === b.id) (cp.creatorIds || []).forEach(function (id) { ids[id] = "Campaign: " + (cp.title || "campaign"); }); });
+    (creators || []).forEach(function (c) { if (!ids[c.id] && (c.pastBrands || []).some(function (p) { return lc(p) === lc(b.name); })) ids[c.id] = "Listed as past partner"; });
+    (creators || []).forEach(function (c) { if (ids[c.id]) out.push({ creator: c, why: ids[c.id] }); });
+    return out;
+  }
+  function clientReportText(cp, brand, creators, agency) {
+    var m = campaignMetrics(cp), L = [];
+    var head = { views: ["Views", m.views, fmtCompact], reach: ["Accounts reached", m.reach, fmtCompact], clicks: ["Link clicks", m.clicks, fmtCompact], sales: ["Sales attributed", m.sales, fmtINR], codes: ["Promo code uses", dealTotals(cp).codeUses, fmtCompact] }[cp.headline || "views"];
+    L.push((agency && agency.name ? agency.name + " | " : "") + "Campaign report: " + (brand ? brand.name : "Brand") + " - " + (cp.title || "Creator campaign"));
+    if (cp.start || cp.end) L.push("Ran " + (cp.start || "") + (cp.end ? " to " + cp.end : "") + ".");
+    L.push("");
+    L.push("The headline number");
+    L.push(head[0] + ": " + (head[1] ? head[2](head[1]) : "not recorded yet"));
+    L.push("");
+    L.push("Supporting numbers");
+    if (m.views) L.push("- Views: " + fmtCompact(m.views));
+    if (m.reach) L.push("- Accounts reached: " + fmtCompact(m.reach));
+    if (m.engagements) L.push("- Engagements (likes, comments, saves, shares): " + fmtCompact(m.engagements) + (m.er != null ? ", " + (m.er * 100).toFixed(1) + "% of views" : ""));
+    if (m.clicks) L.push("- Link clicks: " + fmtCompact(m.clicks));
+    if (m.sales) L.push("- Sales attributed: " + fmtINR(m.sales));
+    if (m.spend) L.push("- Spend: " + fmtINR(m.spend));
+    if (m.cpm != null) L.push("- Cost per 1,000 views: " + fmtINR(m.cpm));
+    if (m.spend && m.engagements) L.push("- Cost per engagement: " + fmtINR(m.spend / m.engagements));
+    if (m.cpc != null) L.push("- Cost per click: " + fmtINR(m.cpc));
+    if (m.roas != null) L.push("- Sales for every rupee spent: " + m.roas.toFixed(1));
+    L.push("");
+    L.push("Creators");
+    var d = cp.deals || {};
+    (creators || []).forEach(function (c) {
+      var x = d[c.id] || {};
+      L.push("- " + c.name + (c.handle ? " (@" + String(c.handle).replace(/^@/, "") + ")" : "") + (x.code ? " | code " + x.code + (num(x.codeUses) ? " used " + num(x.codeUses) + " times" : "") : "") + (/^https?:\/\//i.test(x.postUrl || "") ? " | " + x.postUrl : ""));
+    });
+    if (cp.learnings) { L.push(""); L.push("What worked"); L.push(cp.learnings); }
+    L.push("");
+    L.push("Next step");
+    L.push("Based on these results we suggest a second round that repeats what worked. Reply and we will send a plan.");
     return L.join("\n");
   }
 
@@ -766,6 +977,9 @@
     followUpsDue: followUpsDue, pipelineStats: pipelineStats, stageHistoryEntry: stageHistoryEntry,
     campaignMetrics: campaignMetrics, caseStudyText: caseStudyText,
     parseCSV: parseCSV, toCSV: toCSV, creatorFromRow: creatorFromRow, brandFromRow: brandFromRow,
-    encodeJoin: encodeJoin, decodeJoin: decodeJoin
+    encodeJoin: encodeJoin, decodeJoin: decodeJoin,
+    CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
+    cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
+    dealIssues: dealIssues, dealTotals: dealTotals, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText
   };
 });
