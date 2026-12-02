@@ -33,7 +33,7 @@ test("creator fit rewards niche and city, penalises over-budget", () => {
   assert.ok(asha.score > bhav.score);
   assert.ok(asha.reasons.some(r => r.startsWith("Niche match")));
   assert.ok(asha.reasons.some(r => r.startsWith("Same city")));
-  assert.ok(bhav.reasons.some(r => r.includes("above this budget")));
+  assert.ok(bhav.flags.some(r => r.includes("above this budget")));
 });
 
 test("matchCreators sorts best first and drops zero scores", () => {
@@ -193,4 +193,65 @@ test("parseCityXO cleans a CITY XO export", () => {
   assert.ok(r.creators.find(c => c.handle === "teen1").notes.includes("MINOR"));
   assert.deepEqual(r.creators.find(c => c.handle === "baddob").niche, []);
   assert.equal(DD.parseCityXO("a,b\n1,2").ok, false);
+});
+
+test("creatorFit: minors, dropped creators and creators with no stats", () => {
+  const brand = { name: "Cafe X", category: "cafe", city: "Jabalpur", budgetBand: "25k-1L" };
+  const minor = DD.creatorFit(brand, { niche: ["food"], city: "Jabalpur", followers: 5000, minor: true });
+  assert.equal(minor.score, 0); assert.equal(minor.excluded, true);
+  assert.equal(DD.creatorFit(brand, { niche: ["food"], city: "Jabalpur", followers: 5000, age: 16 }).excluded, true);
+  assert.equal(DD.creatorFit(brand, { niche: ["food"], followers: 5000, vet: "drop" }).excluded, true);
+  const nostats = DD.creatorFit(brand, { niche: ["food", "cafe"], city: "Jabalpur", languages: ["hindi"], followers: 0, status: "onboarded" });
+  assert.ok(nostats.score <= 55); assert.ok(nostats.flags.some(f => f.startsWith("No stats"))); assert.equal(nostats.confidence, "low");
+});
+
+test("creatorFit: engagement is judged against account size, competitors and history", () => {
+  const brand = { name: "Cafe X", category: "cafe", city: "Jabalpur", budgetBand: "25k-1L", competitors: "Brew Bros, Mocha Hub" };
+  const base = { niche: ["food"], city: "Jabalpur", followers: 50000, avgViews: 20000, rateReel: 8000, status: "onboarded" };
+  const strong = DD.creatorFit(brand, { ...base, avgEngagements: 2500 });   // 5% of followers
+  const weak = DD.creatorFit(brand, { ...base, avgEngagements: 300 });      // 0.6%
+  assert.ok(strong.score > weak.score);
+  assert.ok(strong.reasons.some(r => r.startsWith("Engagement well above")));
+  assert.ok(weak.flags.some(f => f.startsWith("Low engagement")));
+  const conflict = DD.creatorFit(brand, { ...base, avgEngagements: 2500, pastBrands: ["Mocha Hub"] });
+  assert.ok(conflict.flags.some(f => f.includes("competitor"))); assert.ok(conflict.score < strong.score);
+  const repeat = DD.creatorFit(brand, { ...base, avgEngagements: 2500, pastBrands: ["cafe x"] });
+  assert.ok(repeat.reasons.includes("Has worked with this brand before"));
+  const vetted = DD.creatorFit(brand, { ...base, avgEngagements: 2500, vet: "proceed" });
+  assert.equal(vetted.confidence, "high"); assert.ok(vetted.score >= strong.score);
+  const busy = DD.creatorFit(brand, { ...base, avgEngagements: 2500, availability: "busy" });
+  assert.ok(busy.flags.includes("Marked busy"));
+});
+
+test("matchCreators filters", () => {
+  const brand = { name: "B", category: "cafe", city: "Jabalpur", budgetBand: "25k-1L" };
+  const list = [
+    { id: "1", name: "A", niche: ["food"], city: "Jabalpur", followers: 8000, avgViews: 3000, avgEngagements: 300, status: "onboarded", vet: "proceed", tags: ["top"] },
+    { id: "2", name: "B", niche: ["food"], city: "Indore", followers: 9000, avgViews: 3000, avgEngagements: 300, status: "onboarded" },
+    { id: "3", name: "C", niche: ["food"], city: "Jabalpur", followers: 0, status: "invited" },
+  ];
+  assert.equal(DD.matchCreators(brand, list, { n: 9 }).length, 3);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, sameCityOnly: true }).map(m => m.creator.id).sort(), ["1", "3"]);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, requireStats: true }).map(m => m.creator.id).sort(), ["1", "2"]);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, vettedOnly: true }).map(m => m.creator.id), ["1"]);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, tag: "TOP" }).map(m => m.creator.id), ["1"]);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, onboardedOnly: true }).map(m => m.creator.id).sort(), ["1", "2"]);
+  assert.deepEqual(DD.matchCreators(brand, list, { n: 9, minFollowers: 8500 }).map(m => m.creator.id), ["2"]);
+  assert.ok(DD.matchCreators(brand, list, { n: 9, hideFlagged: true }).every(m => m.flags.length === 0));
+});
+
+test("database health: issues, completeness, duplicates, merge", () => {
+  const all = [
+    { id: "1", name: "Z One", handle: "z1", phone: "+91 98765 43210", email: "z@x.com", niche: ["food"], followers: 0, tags: ["a"], notes: "n1", status: "invited" },
+    { id: "2", name: "Z Two", handle: "z2", phone: "9876543210", email: "", niche: [], followers: 9000, avgViews: 3000, rateReel: 2000, city: "Delhi", tags: ["b", "A"], pastBrands: ["Cafe X"], status: "onboarded", log: [{ date: "2026-01-01", type: "note", note: "hi" }] },
+    { id: "3", name: "Solo", handle: "solo", phone: "1111111111", email: "bad", niche: ["travel"], followers: 5000, age: 16 },
+  ];
+  assert.deepEqual(DD.creatorIssues(all[0], all).sort(), ["dup", "nostats"]);
+  assert.deepEqual(DD.creatorIssues(all[2], all).sort(), ["bademail", "minor", "norate"]);
+  assert.ok(DD.completeness(all[1]) > DD.completeness(all[0]));
+  const groups = DD.findDuplicates(all); assert.equal(groups.length, 1); assert.deepEqual(groups[0].map(c => c.id), ["1", "2"]);
+  const m = DD.mergeCreators(all[0], all[1]);
+  assert.equal(m.followers, 9000); assert.equal(m.city, "Delhi"); assert.equal(m.status, "onboarded"); assert.equal(m.handle, "z1");
+  assert.deepEqual(m.tags, ["a", "b"]); assert.deepEqual(m.pastBrands, ["cafe x"]); assert.ok(m.notes.includes("Merged with @z2")); assert.equal(m.log.length, 1);
+  assert.equal(DD.engagementBenchmark(3000) > DD.engagementBenchmark(2000000), true);
 });
