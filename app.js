@@ -78,6 +78,11 @@
   /* ---------------------------------------------------------------- state */
   var memoryOnly = false;
   function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
+  function migrateBrand(x) {
+      x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
+      x.contacts = Array.isArray(x.contacts) ? x.contacts : []; x.touches = Array.isArray(x.touches) ? x.touches : []; x.onboarding = x.onboarding && typeof x.onboarding === "object" ? x.onboarding : {}; x.brief = x.brief && typeof x.brief === "object" ? x.brief : {}; x.trigger = x.trigger || ""; x.doNotContact = !!x.doNotContact;
+      if (!x.contacts.length && (x.contact.name || x.contact.email || x.contact.phone)) x.contacts = [{ id: D.uid("ct"), name: x.contact.name || "", role: "", phone: x.contact.phone || "", email: x.contact.email || "", handle: "", source: "", primary: true, optOut: false }];
+  }
   function normalize(o) {
     var b = blank();
     if (!o || typeof o !== "object") return b;
@@ -88,11 +93,7 @@
     b.creators = Array.isArray(o.creators) ? o.creators : [];
     b.brands = Array.isArray(o.brands) ? o.brands : [];
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
-    b.brands.forEach(function (x) {
-      x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
-      x.contacts = Array.isArray(x.contacts) ? x.contacts : []; x.touches = Array.isArray(x.touches) ? x.touches : []; x.onboarding = x.onboarding && typeof x.onboarding === "object" ? x.onboarding : {}; x.brief = x.brief && typeof x.brief === "object" ? x.brief : {}; x.trigger = x.trigger || ""; x.doNotContact = !!x.doNotContact;
-      if (!x.contacts.length && (x.contact.name || x.contact.email || x.contact.phone)) x.contacts = [{ id: D.uid("ct"), name: x.contact.name || "", role: "", phone: x.contact.phone || "", email: x.contact.email || "", handle: "", source: "", primary: true, optOut: false }];
-    });
+    b.brands.forEach(migrateBrand);
     b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; x.tags = x.tags || []; x.pastBrands = x.pastBrands || []; x.vet = x.vet || ""; x.availability = x.availability || ""; x.lastContact = x.lastContact || ""; x.log = x.log || []; });
     b.campaigns.forEach(function (x) { x.results = x.results || {}; x.creatorIds = x.creatorIds || []; x.deals = x.deals && typeof x.deals === "object" ? x.deals : {}; x.headline = x.headline || "views"; x.reportSent = x.reportSent || ""; x.renewalDone = !!x.renewalDone; });
     return b;
@@ -196,11 +197,11 @@
 
   /* ---------------------------------------------------------------- routing */
   var NAV = [
-    ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["pitch", "Pitch Match", "✦"],
+    ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["brands", "Brand Database", "▦"], ["pitch", "Pitch Match", "✦"],
     ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
   ];
   var lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
-  var ui = { admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
+  var ui = { brands: { q: "", cat: "", city: "", stage: "", issue: "", n: 100 }, admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
   function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
   function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
 
@@ -220,19 +221,21 @@
       main.innerHTML = viewJoin(r.query); bindJoin(); document.title = "Join a creator roster"; return;
     }
     side.style.display = ""; $("#app").style.display = ""; main.style.padding = ""; main.style.maxWidth = "";
+    S.brands.forEach(migrateBrand);
     var due = D.followUpsDue(S.brands, today()).length;
     side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div><div class="ws-switch">' + esc(S.agency.name || "Your agency") + '</div><nav class="nav">' + NAV.map(function (n) {
-      var on = r.name === n[0] || (n[0] === "pipeline" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
+      var on = r.name === n[0] || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, brand: viewBrand, data: viewData, admin: viewAdmin };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
-    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "pipeline" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
+    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
     main.innerHTML = '<header class="topbar no-print"><div class="crumb">Workspace <span>/</span> ' + esc(t) + '</div><label class="gsearch"><span aria-hidden="true">&#8981;</span><input id="gsearch" type="search" placeholder="Search creators or brands, then press Enter" aria-label="Search creators and brands" autocomplete="off"></label><div class="top-actions"><span class="av tone-0 sm nom" title="' + esc(S.agency.owner || "You") + '">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + "</span></div></header>" + '<div class="page">' + body + "</div>";
     document.title = t + " - dealdesk";
     if (r.name === "radar") renderRadarList();
+    if (r.name === "brands") renderBrandList();
     if (r.name === "creators") renderCreatorList();
     if (r.name === "pitch") updatePitchPreview();
     if (r.name === "campaign") bindCampaign();
@@ -344,6 +347,7 @@
       '<div class="field"><label class="f" for="bf-lang">Languages</label><input type="text" id="bf-lang" name="languages" value="' + esc((b.languages || []).join(", ")) + '" placeholder="hindi, english"></div>' +
       '<div class="field"><label class="f" for="bf-comp">Competitor brands (comma separated)</label><input type="text" id="bf-comp" name="competitors" value="' + esc((b.competitors || []).join(", ")) + '" placeholder="used to flag creators who promoted them"></div>' +
       '<div class="field"><label class="f" for="bf-trig">Why now (what just happened)</label><input type="text" id="bf-trig" name="trigger" value="' + esc(b.trigger) + '" placeholder="the new outlet opening next month"></div><div class="field"><label class="f" for="bf-cp">Contact WhatsApp or phone</label><input type="text" id="bf-cp" name="contactPhone" value="' + esc(b.contact.phone) + '" inputmode="tel"></div>' +
+      '<div class="field"><label class="f" for="bf-cr">Contact role</label><input type="text" id="bf-cr" name="contactRole" value="' + esc((D.primaryContact(b) || {}).role) + '" placeholder="Owner, GM, marketing head"></div>' +
       '<div class="field"><label class="f" for="bf-cn">Contact name</label><input type="text" id="bf-cn" name="contactName" value="' + esc(b.contact.name) + '"></div>' +
       '<div class="field"><label class="f" for="bf-ce">Contact email</label><input type="email" id="bf-ce" name="contactEmail" value="' + esc(b.contact.email) + '"></div></div>' +
       '<div class="field"><label class="f">Signals you have noticed</label><div class="checks">' + D.SIGNALS.map(function (s) {
@@ -372,8 +376,8 @@
     else { target = Object.assign({ id: D.uid("br"), stage: "lead", lastTouch: "", nextFollowUp: "", history: [], touches: [], onboarding: {}, brief: {}, contacts: [], doNotContact: false, createdAt: today() }, obj); S.brands.push(target); }
     if (obj.contact.name || obj.contact.email || obj.contact.phone) {
       target.contacts = target.contacts || []; var pcx = D.primaryContact(target);
-      if (pcx && pcx.id) { pcx.name = obj.contact.name; pcx.email = obj.contact.email; pcx.phone = obj.contact.phone; }
-      else target.contacts.unshift({ id: D.uid("ct"), name: obj.contact.name, role: "", phone: obj.contact.phone, email: obj.contact.email, handle: "", source: "", primary: true, optOut: false });
+      if (pcx && pcx.id) { pcx.role = String(f.get("contactRole") || "").trim(); pcx.name = obj.contact.name; pcx.email = obj.contact.email; pcx.phone = obj.contact.phone; }
+      else target.contacts.unshift({ id: D.uid("ct"), name: obj.contact.name, role: String(f.get("contactRole") || "").trim(), phone: obj.contact.phone, email: obj.contact.email, handle: "", source: "", primary: true, optOut: false });
       D.syncPrimary(target);
     }
     save(); closeModal(); render(); toast("Brand saved");
@@ -912,6 +916,63 @@
     else if (f.id === "brief-form") { var b = byId(S.brands, f.getAttribute("data-id")); if (b) { b.brief = readBrief(); save(); toast("Brief saved"); } }
   });
 
+  /* ---------------------------------------------------------------- brand database */
+  var BDB_ISSUE = { nodm: "No decision-maker", noreach: "No phone, email or handle", dnc: "Do not contact", dup: "Possible duplicate" };
+  function bdbFiltered() {
+    var f = ui.brands, q = D.lc(f.q);
+    return S.brands.map(function (b) { return { b: b, iss: D.brandIssues(b, S.brands) }; }).filter(function (x) {
+      var b = x.b, p = D.primaryContact(b);
+      if (f.cat && b.category !== f.cat) return false;
+      if (f.stage && b.stage !== f.stage) return false;
+      if (f.city && D.lc(b.city) !== D.lc(f.city)) return false;
+      if (f.issue && x.iss.indexOf(f.issue) < 0) return false;
+      if (q && (D.lc(b.name) + " " + D.lc(b.handle) + " " + D.lc(b.city) + " " + D.lc(b.category) + " " + (b.contacts || []).map(function (c) { return D.lc(c.name) + " " + D.lc(c.role) + " " + D.lc(c.email) + " " + D.lc(c.phone); }).join(" ")).indexOf(q) < 0) return false;
+      return true;
+    }).sort(function (a, b) { return D.lc(a.b.name) < D.lc(b.b.name) ? -1 : 1; });
+  }
+  function viewBrands() {
+    var f = ui.brands, cats = Object.keys(D.CATEGORY_NICHES), cities = [];
+    S.brands.forEach(function (b) { if (b.city && cities.map(D.lc).indexOf(D.lc(b.city)) < 0) cities.push(b.city); });
+    cities.sort();
+    var withDm = S.brands.filter(function (b) { return (b.contacts || []).some(function (c) { return c.name; }); }).length;
+    var h = '<div class="page-head"><div><h1>Brand Database</h1><p>Every brand you track, with its decision-makers and how to reach them. ' + withDm + " of " + S.brands.length + ' brands have a named decision-maker.</p></div>' +
+      '<div class="row no-print"><button class="btn" data-act="import-brands">Import CSV</button><button class="btn" data-act="export-brands">Export CSV</button><button class="btn primary" data-act="brand-new">Add brand</button></div></div>';
+    h += '<div class="toolbar no-print"><input type="search" id="bdb-q" placeholder="Search brand, person, role, phone or email" aria-label="Search brands" value="' + esc(f.q) + '">' +
+      '<select data-change="bdb-f" data-k="cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (f.cat === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select>" +
+      '<select data-change="bdb-f" data-k="city" aria-label="City"><option value="">All cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (D.lc(f.city) === D.lc(c) ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select>" +
+      '<select data-change="bdb-f" data-k="stage" aria-label="Stage"><option value="">All stages</option>' + D.STAGES.map(function (c) { return '<option value="' + c + '"' + (f.stage === c ? " selected" : "") + ">" + D.STAGE_LABEL[c] + "</option>"; }).join("") + "</select>" +
+      '<select data-change="bdb-f" data-k="issue" aria-label="Data check"><option value="">All records</option>' + Object.keys(BDB_ISSUE).map(function (k) { return '<option value="' + k + '"' + (f.issue === k ? " selected" : "") + ">" + BDB_ISSUE[k] + "</option>"; }).join("") + "</select></div>";
+    h += '<div id="bdb-list"></div><input type="file" id="file-brands" accept=".csv,text/csv" hidden>';
+    h += '<details class="card no-print" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">CSV format for import</summary><p class="small muted" style="margin-top:8px">Columns: ' + D.BRAND_COLS.join(", ") + '. Only <b>name</b> is required. <b>dm_*</b> is the decision-maker and <b>contact2_*</b> a second contact. Exports are plain text and not encrypted, so delete them after use. Importing a brand that already exists (same handle, or same name and city) adds new contacts and fills blanks without overwriting anything.</p><button class="btn sm" data-act="brand-template">Download a template</button></details>';
+    return h;
+  }
+  function renderBrandList() {
+    var el = $("#bdb-list"); if (!el) return;
+    var items = bdbFiltered(), n = ui.brands.n;
+    if (!S.brands.length) { el.innerHTML = '<div class="empty"><h3>No brands yet</h3><p>Import a CSV of brands and their decision-makers, or add one at a time.</p><div class="row" style="justify-content:center;margin-top:10px"><button class="btn primary" data-act="import-brands">Import CSV</button><button class="btn" data-act="brand-new">Add brand</button>' + loadSampleBtn() + "</div></div>"; return; }
+    if (!items.length) { el.innerHTML = '<div class="empty"><h3>No brands match these filters</h3></div>'; return; }
+    el.innerHTML = '<div class="small muted" style="margin-bottom:8px">' + items.length + ' brand' + (items.length === 1 ? "" : "s") + '</div><div class="tablewrap"><table class="dbtable"><thead><tr><th>Brand</th><th>Decision-maker</th><th>Reach</th><th>Stage</th><th>Last touch</th><th>Checks</th></tr></thead><tbody>' + items.slice(0, n).map(function (x) {
+      var b = x.b, p = D.primaryContact(b), extra = (b.contacts || []).length - 1;
+      return "<tr><td><div class=\"who\">" + avatar(b, "logo", "sm") + '<div><a href="#/brand/' + esc(b.id) + '"><b>' + esc(b.name) + "</b></a>" + sampleBadge(b) + '<div class="small muted">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div></div></div></td>" +
+        "<td>" + (p.name ? "<b>" + esc(p.name) + "</b>" + (p.role ? '<div class="small muted">' + esc(p.role) + "</div>" : "") + (extra > 0 ? '<div class="small muted">+' + extra + " more</div>" : "") : '<span class="muted small">Not added</span>') + "</td>" +
+        '<td><div class="small">' + [p.phone, p.email].filter(Boolean).map(esc).join("<br>") + '</div><div class="row no-print" style="gap:4px;margin-top:4px">' + (p.optOut || b.doNotContact ? "" : contactLinks(p.name || p.phone || p.email || p.handle ? p : { handle: b.handle })) + "</div></td>" +
+        "<td>" + D.STAGE_LABEL[b.stage] + "</td><td>" + (b.lastTouch ? relDay(b.lastTouch) : '<span class="muted">-</span>') + "</td>" +
+        "<td>" + (x.iss.length ? x.iss.map(function (k) { return '<span class="badge ' + (k === "dnc" ? "b-hot" : "b-warm") + '">' + BDB_ISSUE[k] + "</span>"; }).join(" ") : '<span class="badge b-ok">Complete</span>') + "</td></tr>";
+    }).join("") + "</tbody></table></div>" + (items.length > n ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="bdb-more">Show more</button></div>' : "");
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act]"); if (!t || !S) return;
+    var act = t.getAttribute("data-act");
+    if (act === "bdb-more") { e.preventDefault(); ui.brands.n += 100; renderBrandList(); }
+    else if (act === "brand-template") { e.preventDefault(); var ex = { name: "Lakeview Cafe", handle: "lakeviewcafe", category: "cafe", city: "Jabalpur", stage: "lead", trigger: "new outlet opening next month", dm_name: "Rohit Sen", dm_role: "Owner", dm_phone: "9876543210", dm_email: "rohit@example.com", dm_handle: "", dm_source: "Brand bio", contact2_name: "Neha", contact2_role: "Social media", contact2_phone: "", contact2_email: "", contact2_handle: "", do_not_contact: "", last_touch: "", notes: "Example row, delete it" }; download("brands-template.csv", D.toCSV([ex], D.BRAND_COLS), "text/csv"); }
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target; if (!S || !t.getAttribute) return;
+    if (t.getAttribute("data-change") === "bdb-f") { ui.brands[t.getAttribute("data-k")] = t.value; ui.brands.n = 100; renderBrandList(); }
+  });
+  document.addEventListener("input", function (e) { var t = e.target; if (S && t.id === "bdb-q") { ui.brands.q = t.value; ui.brands.n = 100; renderBrandList(); } });
+
   /* ---------------------------------------------------------------- lock screen, unlock, auto-lock */
   var gateNote = "", failCount = 0, blockedUntil = 0, idleTimer = null, lastActive = Date.now(), idleBound = false;
   function hasLegacy() { try { return !!localStorage.getItem(LEGACY_KEY); } catch (e) { return false; } }
@@ -1178,7 +1239,7 @@
       case "import-cityxo": $("#file-cityxo").click(); break;
       case "import-brands": $("#file-brands").click(); break;
       case "export-creators": download("creators.csv", creatorsCSV(S.creators), "text/csv"); logEvent("export", "Creators CSV (" + S.creators.length + " rows, not encrypted)"); save(); break;
-      case "export-brands": logEvent("export", "Brands CSV (" + S.brands.length + " rows, not encrypted)"); save(); download("brands.csv", D.toCSV(S.brands.map(function (x) { return Object.assign({}, x, { contactName: x.contact.name, contactEmail: x.contact.email }); }), ["name", "handle", "category", "city", "budgetBand", "contactName", "contactEmail", "stage", "lastTouch", "nextFollowUp", "notes"]), "text/csv"); break;
+      case "export-brands": logEvent("export", "Brands CSV (" + S.brands.length + " rows, not encrypted)"); save(); download("brands.csv", D.toCSV(D.brandsToRows(S.brands), D.BRAND_COLS), "text/csv"); break;
     }
   });
 
@@ -1364,9 +1425,14 @@
           });
           logEvent("import", "Creators CSV: " + added + " added"); save(); render(); toast("Imported " + added + " creators" + (skipped.length ? ", skipped " + skipped.length + " (" + skipped[0] + ")" : ""), !added && skipped.length > 0);
         } else {
-          var rows2 = D.parseCSV(rd.result), added2 = 0, skip2 = 0;
-          rows2.forEach(function (r) { var b = D.brandFromRow(r); if (D.validateBrand(b).length) { skip2++; return; } S.brands.push(b); added2++; });
-          logEvent("import", "Brands CSV: " + added2 + " added"); save(); render(); toast("Imported " + added2 + " brands" + (skip2 ? ", skipped " + skip2 : ""), !added2 && skip2 > 0);
+          var rows2 = D.parseCSV(rd.result), added2 = 0, skip2 = 0, upd2 = 0, newC = 0;
+          rows2.forEach(function (r) {
+            var b = D.brandFromRow(r); if (D.validateBrand(b).length) { skip2++; return; }
+            var ex = S.brands.filter(function (x) { return D.sameBrand(x, b); })[0];
+            if (ex) { newC += D.mergeBrandRow(ex, b); upd2++; return; }
+            S.brands.push(b); added2++;
+          });
+          logEvent("import", "Brands CSV: " + added2 + " added, " + upd2 + " updated"); save(); render(); toast("Imported " + added2 + " new brands, updated " + upd2 + " existing (" + newC + " new contacts)" + (skip2 ? ", skipped " + skip2 : ""), !added2 && !upd2 && skip2 > 0);
         }
       } catch (err) { toast(err.message || "Could not read that file.", true); }
       input.value = "";

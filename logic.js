@@ -917,17 +917,69 @@
     return { merged: out, conflicts: conflicts, stats: stats };
   }
 
+  function contactFromRow(r, pre, primary) {
+    var g = function (k) { return String(r[pre + k] == null ? "" : r[pre + k]).trim(); };
+    var c = { id: uid("ct"), name: g("name"), role: g("role"), phone: g("phone"), email: g("email"), handle: g("handle").replace(/^@/, ""), source: g("source"), primary: !!primary, optOut: /^(1|yes|true|y)$/i.test(g("optout")) };
+    return c.name || c.phone || c.email || c.handle ? c : null;
+  }
   function brandFromRow(r) {
     var sig = {};
     SIGNALS.forEach(function (s) { var v = lc(r[lc(s.key)] || r[s.key]); sig[s.key] = v === "1" || v === "yes" || v === "true" || v === "y"; });
+    var contacts = [];
+    var c1 = contactFromRow(r, "dm_", true) || contactFromRow(r, "contact_", true); if (c1) contacts.push(c1);
+    var c2 = contactFromRow(r, "contact2_", false); if (c2) contacts.push(c2);
+    var p = contacts[0] || {};
     return {
       id: uid("br"), name: r.name || r.brand || "", handle: (r.handle || r.instagram || "").replace(/^@/, ""),
       category: lc(r.category) || "other", city: r.city || "", languages: splitList(r.languages),
       budgetBand: r.budget_band || r.budget || "unknown",
-      contact: { name: r.contact_name || "", email: r.contact_email || "", phone: r.contact_phone || "" },
+      contact: { name: p.name || "", email: p.email || "", phone: p.phone || "" }, contacts: contacts,
+      trigger: r.trigger || r.why_now || "", doNotContact: /^(1|yes|true|y)$/i.test(String(r.do_not_contact || "")),
+      touches: [], onboarding: {}, brief: {},
       signals: sig, signalDate: r.signal_date || todayISO(), stage: STAGES.indexOf(lc(r.stage)) >= 0 ? lc(r.stage) : "lead",
       lastTouch: "", nextFollowUp: "", history: [], notes: r.notes || "", createdAt: todayISO()
     };
+  }
+  function sameBrand(a, b) {
+    var ha = lc(a.handle), hb = lc(b.handle);
+    if (ha && hb) return ha === hb;
+    return lc(a.name) === lc(b.name) && lc(a.city) === lc(b.city);
+  }
+  function sameContact(a, b) {
+    if (a.email && b.email && lc(a.email) === lc(b.email)) return true;
+    if (digits(a.phone) && digits(a.phone) === digits(b.phone)) return true;
+    return !!lc(a.name) && lc(a.name) === lc(b.name);
+  }
+  /* Adds what the incoming row knows to an existing brand without overwriting anything. Returns how many contacts were added. */
+  function mergeBrandRow(ex, inc) {
+    ["handle", "city", "trigger", "notes"].forEach(function (k) { if (!ex[k] && inc[k]) ex[k] = inc[k]; });
+    if ((!ex.category || ex.category === "other") && inc.category) ex.category = inc.category;
+    ex.contacts = ex.contacts || []; var added = 0;
+    (inc.contacts || []).forEach(function (c) {
+      var m = ex.contacts.filter(function (x) { return sameContact(x, c); })[0];
+      if (m) { ["role", "phone", "email", "handle", "source"].forEach(function (k) { if (!m[k] && c[k]) m[k] = c[k]; }); return; }
+      c.primary = false; ex.contacts.push(c); added++;
+    });
+    if (ex.contacts.length && !ex.contacts.some(function (x) { return x.primary; })) ex.contacts[0].primary = true;
+    syncPrimary(ex);
+    return added;
+  }
+  /* Data gaps a person can act on. */
+  function brandIssues(b, all) {
+    var out = [], cs = b.contacts || [], p = primaryContact(b);
+    if (!cs.some(function (c) { return c.name; })) out.push("nodm");
+    else if (!(p.phone || p.email || p.handle)) out.push("noreach");
+    if (b.doNotContact || cs.some(function (c) { return c.optOut; })) out.push("dnc");
+    if ((all || []).some(function (o) { return o !== b && sameBrand(o, b); })) out.push("dup");
+    return out;
+  }
+  var BRAND_COLS = ["name", "handle", "category", "city", "stage", "trigger", "dm_name", "dm_role", "dm_phone", "dm_email", "dm_handle", "dm_source", "contact2_name", "contact2_role", "contact2_phone", "contact2_email", "contact2_handle", "do_not_contact", "last_touch", "notes"];
+  function brandsToRows(brands) {
+    return (brands || []).map(function (b) {
+      var cs = b.contacts || [], p = primaryContact(b), o = cs.filter(function (c) { return c !== p; })[0] || {};
+      return { name: b.name, handle: b.handle, category: b.category, city: b.city, stage: b.stage, trigger: b.trigger || "", dm_name: p.name || "", dm_role: p.role || "", dm_phone: p.phone || "", dm_email: p.email || "", dm_handle: p.handle || "", dm_source: p.source || "",
+        contact2_name: o.name || "", contact2_role: o.role || "", contact2_phone: o.phone || "", contact2_email: o.email || "", contact2_handle: o.handle || "", do_not_contact: b.doNotContact ? "yes" : "", last_touch: b.lastTouch || "", notes: b.notes || "" };
+    });
   }
 
   /* ------------------------------------------------------------ join code (creator -> agency, no server) */
@@ -980,6 +1032,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText
+    dealIssues: dealIssues, dealTotals: dealTotals, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });
