@@ -34,6 +34,7 @@ The Creators page is a small influencer CRM that runs in your browser (and stays
 - Select many creators, then tag, set status, set vetting or availability, mark contacted, export or delete in one go.
 - Social buttons on every creator (Instagram from the handle, plus YouTube, Facebook, LinkedIn, X and website). Paste a link or just a username; links open in a new tab and only safe https addresses are accepted.
 - Profile photo for each creator and logo for each brand (PNG, JPG or WebP). Images are shrunk on your device and saved inside the encrypted workspace; nothing is uploaded anywhere.
+- Admin page: workspace health, security status (failed unlock attempts, last unlock, last backup), this-device details and a searchable, exportable activity log. The log is stored inside the encrypted workspace. A browser-only app cannot see IP addresses; that needs a server.
 - Edit followers, average views and Reel rate straight in the table.
 - Duplicate finder (same phone or email) with a merge that fills the gaps.
 - Per-creator tags, past brand partners, vetting decision (proceed, conditional, drop), availability and a contact log.

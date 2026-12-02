@@ -77,13 +77,14 @@
 
   /* ---------------------------------------------------------------- state */
   var memoryOnly = false;
-  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], keys: null, settings: { autoLockMin: 15 } }; }
+  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
   function normalize(o) {
     var b = blank();
     if (!o || typeof o !== "object") return b;
     b.agency = Object.assign(b.agency, o.agency || {});
     b.settings = Object.assign(b.settings, o.settings || {});
     b.keys = o.keys && o.keys.pub && o.keys.priv ? o.keys : null;
+    b.audit = Array.isArray(o.audit) ? o.audit.slice(-1000) : []; b.meta = o.meta && typeof o.meta === "object" ? o.meta : {};
     b.creators = Array.isArray(o.creators) ? o.creators : [];
     b.brands = Array.isArray(o.brands) ? o.brands : [];
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
@@ -107,6 +108,26 @@
       if (!writeVault(env) && !memoryOnly) { memoryOnly = true; toast("Your browser blocked saving. Download an encrypted backup before closing.", true); }
     }).catch(function () { toast("Could not save. Download an encrypted backup now.", true); });
     return saveChain;
+  }
+
+  /* ---------------------------------------------------------------- activity log (encrypted, per workspace) */
+  var SEC_KEY = "dealdesk.sec.v1";   // plain counter of failed unlocks; holds no workspace data
+  function secRead() { try { return JSON.parse(localStorage.getItem(SEC_KEY)) || { fails: 0, last: "" }; } catch (e) { return { fails: 0, last: "" }; } }
+  function secWrite(o) { try { localStorage.setItem(SEC_KEY, JSON.stringify(o)); } catch (e) { } }
+  function recordFail() { var s = secRead(); s.fails = (s.fails || 0) + 1; s.last = new Date().toISOString(); s.total = (s.total || 0) + 1; secWrite(s); }
+  function devInfo() {
+    var ua = navigator.userAgent || "", br = "Browser", os = "Unknown OS", m;
+    if ((m = /Edg\/(\d+)/.exec(ua))) br = "Edge " + m[1]; else if ((m = /OPR\/(\d+)/.exec(ua))) br = "Opera " + m[1]; else if ((m = /Firefox\/(\d+)/.exec(ua))) br = "Firefox " + m[1];
+    else if ((m = /Chrome\/(\d+)/.exec(ua))) br = "Chrome " + m[1]; else if ((m = /Version\/(\d+).*Safari/.exec(ua))) br = "Safari " + m[1];
+    if (/Windows/.test(ua)) os = "Windows"; else if (/Android/.test(ua)) os = "Android"; else if (/iPhone|iPad|iPod/.test(ua)) os = "iOS"; else if (/Mac OS X/.test(ua)) os = "macOS"; else if (/CrOS/.test(ua)) os = "ChromeOS"; else if (/Linux/.test(ua)) os = "Linux";
+    var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { }
+    return { browser: br, os: os, mobile: /Mobi|Android|iPhone/.test(ua), screen: (window.screen ? screen.width + "x" + screen.height : ""), lang: navigator.language || "", tz: tz, online: navigator.onLine };
+  }
+  function devShort() { var d = devInfo(); return d.browser + " on " + d.os + (d.mobile ? " (phone)" : ""); }
+  function logEvent(type, note) {
+    if (!S) return; S.audit = S.audit || [];
+    S.audit.push({ t: new Date().toISOString(), type: type, note: String(note || "").slice(0, 220), dev: devShort() });
+    if (S.audit.length > 1000) S.audit = S.audit.slice(-1000);
   }
 
   /* ---------------------------------------------------------------- ui helpers */
@@ -174,10 +195,10 @@
   /* ---------------------------------------------------------------- routing */
   var NAV = [
     ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["pitch", "Pitch Match", "✦"],
-    ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["data", "Data & Settings", "⚙"]
+    ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
   ];
   var lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
-  var ui = { radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
+  var ui = { admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
   function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
   function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
 
@@ -203,7 +224,7 @@
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, data: viewData };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
     var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
@@ -704,9 +725,10 @@
     var f = $("#gc-pass") || $("#gu-pass"); if (f) f.focus();
   }
   function lockNow(note) {
+    if (S) { logEvent("lock", note && /inactiv/i.test(note) ? "Auto-locked after inactivity" : "Locked manually"); save(); }
     S = null; vaultKey = null; vaultMeta = null; saveChain = Promise.resolve(); clearTimeout(idleTimer);
     lastPitch = null; campaignCurrent = null; pendingMerge = null; pendingMergeText = ""; pendingRestore = "";
-    ui.radar = { q: "", cat: "", pri: "" }; ui.creators = crInit(); ui.pitch = pitchInit();
+    ui.radar = { q: "", cat: "", pri: "" }; ui.creators = crInit(); ui.pitch = pitchInit(); ui.admin = { type: "", q: "", n: 50 };
     $("#modal-root").innerHTML = ""; $("#toast-root").innerHTML = ""; $("#main").innerHTML = ""; $("#sidebar").innerHTML = "";
     gateNote = note || "Locked."; render();
   }
@@ -727,13 +749,16 @@
   async function finishUnlock(plain, key, meta) {
     S = normalize(JSON.parse(plain)); vaultKey = key; vaultMeta = meta; failCount = 0; gateNote = "";
     if (!S.keys) { S.keys = await V.generateJoinKeys(); }
+    var sec = secRead(); if (!S.meta.createdAt && !S.meta.trackingSince) S.meta.trackingSince = new Date().toISOString();
+    logEvent("unlock", sec.fails ? "Unlocked after " + sec.fails + " failed attempt" + (sec.fails > 1 ? "s" : "") + " (last " + new Date(sec.last).toLocaleString("en-IN") + ")" : "Unlocked");
+    S.meta.lastFailBeforeUnlock = sec.fails || 0; secWrite({ fails: 0, last: "", total: sec.total || 0 });
     await save(); startAutoLock(); location.hash = "#/dashboard"; render();
   }
   async function createWorkspace(pass) {
     var v = await V.createVault(pass), legacy = null;
     try { var raw = localStorage.getItem(LEGACY_KEY); if (raw) legacy = JSON.parse(raw); } catch (e) { legacy = null; }
     vaultKey = v.key; vaultMeta = v.meta; S = legacy ? normalize(legacy) : blank();
-    S.keys = await V.generateJoinKeys();
+    S.keys = await V.generateJoinKeys(); S.meta.createdAt = new Date().toISOString(); logEvent("workspace-created", legacy ? "Workspace created (moved from older unencrypted data)" : "Workspace created");
     var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta);
     if (!writeVault(env)) { S = null; vaultKey = null; throw new Error("Your browser blocked saving, so a private workspace cannot be created here. Check that cookies and site data are allowed."); }
     try { localStorage.removeItem(LEGACY_KEY); } catch (e) { }
@@ -766,7 +791,7 @@
         showErrs([]); setBusy(btn, true);
         try { var o = await V.open(readVault(), $("#gu-pass").value); await finishUnlock(o.plaintext, o.key, o.meta); }
         catch (err) {
-          failCount++; blockedUntil = Date.now() + Math.min(30, Math.pow(2, failCount - 1)) * 1000;
+          recordFail(); failCount++; blockedUntil = Date.now() + Math.min(30, Math.pow(2, failCount - 1)) * 1000;
           showErrs([err.message + (failCount > 2 ? " Waiting a few seconds between tries." : "")]); $("#gu-pass").select();
         }
       } else if (f.id === "gate-restore-form") {
@@ -778,6 +803,52 @@
       }
     } catch (err) { toast(err.message || "Something went wrong.", true); }
     finally { setBusy(btn, false); }
+  }
+
+  /* ---------------------------------------------------------------- admin */
+  var EVT = { "workspace-created": ["Workspace created", "b-ok"], unlock: ["Unlock", "b-ok"], lock: ["Lock", "b-muted"], backup: ["Backup", "b-ok"], export: ["Export", "b-warm"], import: ["Import", "b-cold"], merge: ["Merge", "b-cold"],
+    restore: ["Restore", "b-warm"], "delete": ["Delete", "b-bad"], passphrase: ["Passphrase", "b-warm"], keys: ["Join links", "b-warm"], sample: ["Sample data", "b-muted"], settings: ["Settings", "b-muted"] };
+  function fmtDT(iso) { var d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }); }
+  function adminLog() {
+    var u = ui.admin, q = D.lc(u.q);
+    return (S.audit || []).slice().reverse().filter(function (e) { return (!u.type || e.type === u.type) && (!q || (D.lc(e.note) + " " + D.lc(e.dev) + " " + D.lc(e.type)).indexOf(q) >= 0); });
+  }
+  function adminRows() {
+    var u = ui.admin, all = adminLog(), shown = all.slice(0, u.n);
+    return (shown.length ? '<div class="tablewrap"><table class="dbtable"><thead><tr><th>When</th><th>Event</th><th>Details</th><th>Device</th></tr></thead><tbody>' + shown.map(function (e) {
+      var m = EVT[e.type] || [e.type, "b-muted"];
+      return '<tr><td class="small" style="white-space:nowrap">' + esc(fmtDT(e.t)) + '</td><td><span class="badge ' + m[1] + '">' + esc(m[0]) + '</span></td><td>' + esc(e.note) + '</td><td class="small muted">' + esc(e.dev || "") + "</td></tr>";
+    }).join("") + "</tbody></table></div>" : '<div class="empty"><h3>No activity matches</h3></div>') +
+      '<div class="small muted" style="margin-top:8px">Showing ' + shown.length + " of " + all.length + (all.length > shown.length ? ' <button class="btn sm" data-act="ad-more">Show more</button>' : "") + "</div>";
+  }
+  function viewAdmin() {
+    var d = devInfo(), sec = secRead(), au = S.audit || [], onb = S.creators.filter(function (c) { return c.status === "onboarded"; }).length;
+    var photos = S.creators.filter(function (c) { return safeImg(c.photo); }).length + S.brands.filter(function (b) { return safeImg(b.logo); }).length;
+    var stored = (readVault() || "").length, kb = Math.round(stored / 1024), pct = Math.min(100, Math.round(stored / (5 * 1024 * 1024) * 100));
+    var unlocks = au.filter(function (e) { return e.type === "unlock"; }), lastU = unlocks.length > 1 ? unlocks[unlocks.length - 2] : null;
+    var lastB = S.meta.lastBackupAt;
+    var daysB = lastB ? Math.floor((Date.now() - new Date(lastB).getTime()) / 86400000) : null;
+    function kv(k, v) { return '<div class="kv"><span>' + k + "</span><b>" + v + "</b></div>"; }
+    var h = '<div class="page-head"><div><h1>Admin</h1><p>Workspace health, security status and an activity log. Everything here is stored inside your encrypted workspace.</p></div></div>';
+    h += '<div class="grid g4" style="margin-bottom:16px">' + stat(1, "Workspace on this device", "adm ok") + stat(S.creators.length, "Creators (" + onb + " onboarded)", "adm") + stat(S.brands.length, "Brands tracked", "adm") + stat(au.length, "Logged events", "adm") + "</div>";
+    h += '<div class="grid g2"><div class="card"><h2>Workspace</h2>' +
+      kv("Created", S.meta.createdAt ? esc(fmtDT(S.meta.createdAt)) : "Before logging began (tracking since " + esc(fmtDT(S.meta.trackingSince)) + ")") +
+      kv("Agency", esc(S.agency.name || "Not set")) + kv("Campaigns", String(S.campaigns.length)) + kv("Photos and logos stored", String(photos)) +
+      kv("Encrypted size", kb + " KB of about 5,000 KB browser space (" + pct + "%)") +
+      kv("Last encrypted backup", lastB ? esc(fmtDT(lastB)) + (daysB > 7 ? ' <span class="badge b-warm">' + daysB + " days ago</span>" : "") : '<span class="badge b-bad">Never</span>') +
+      (pct > 70 ? '<div class="callout warn" style="margin-top:10px">Browser storage is getting full. Download a backup and consider smaller photos.</div>' : "") + "</div>";
+    h += '<div class="card"><h2>Security</h2>' +
+      kv("Failed unlock attempts since last success", sec.fails ? '<span class="badge b-bad">' + sec.fails + "</span> last " + esc(fmtDT(sec.last)) : "None") +
+      kv("Previous unlock", lastU ? esc(fmtDT(lastU.t)) + " · " + esc(lastU.dev || "") : "None recorded") +
+      kv("Auto-lock", D.num(S.settings.autoLockMin, 15) + " minutes") + kv("Passphrase last changed", S.meta.passChangedAt ? esc(fmtDT(S.meta.passChangedAt)) : "Not since logging began") +
+      kv("Join links last reset", S.meta.keysResetAt ? esc(fmtDT(S.meta.keysResetAt)) : "Never") +
+      '<div class="hint">Failed attempts are counted in a small plain counter (no data in it) because the encrypted log cannot be opened without the right passphrase. They are added to this log at the next successful unlock.</div></div></div>';
+    h += '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>This device</h2>' + kv("Browser", esc(d.browser)) + kv("System", esc(d.os) + (d.mobile ? " (phone)" : "")) + kv("Screen", esc(d.screen)) + kv("Language", esc(d.lang)) + kv("Time zone", esc(d.tz)) + kv("Network", d.online ? "Online" : "Offline") +
+      '<div class="callout" style="margin-top:10px"><b>IP address:</b> not available here. This app runs entirely in the browser and is blocked from contacting any server, so it cannot see your IP address or anyone else\u2019s. That is also why it protects your creators\u2019 data.</div></div>';
+    h += '<div class="card"><h2>Several workspaces and team logins</h2><p class="small muted">Each browser holds its own separate encrypted workspace, so one screen cannot show how many workspaces exist across your team, who logged in from where, or their IP addresses. Doing that needs a small server with real user accounts: it would record sign-ins, IP addresses and device details, and let an owner remove a person\u2019s access. Creator data would stay encrypted in the browser.</p><p class="small muted" style="margin-bottom:0">Ask for \u201cadd a server for team logins\u201d when you want to build that.</p></div></div>';
+    h += '<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Activity log</h2><button class="btn sm" data-act="ad-export">Export log (CSV, not encrypted)</button></div><div class="toolbar no-print" style="margin:12px 0"><input type="search" id="ad-q" placeholder="Search the log" aria-label="Search the log" value="' + esc(ui.admin.q) + '"><select data-change="ad-f" aria-label="Filter by event"><option value="">All events</option>' +
+      Object.keys(EVT).map(function (k) { return '<option value="' + k + '"' + (ui.admin.type === k ? " selected" : "") + ">" + EVT[k][0] + "</option>"; }).join("") + '</select></div><div id="ad-rows">' + adminRows() + "</div></div>";
+    return h;
   }
 
   /* ---------------------------------------------------------------- data & settings */
@@ -817,6 +888,8 @@
     var b = id ? byId(S.brands, id) : null;
     switch (act) {
       case "close": closeModal(); break;
+      case "ad-more": ui.admin.n += 100; $("#ad-rows").innerHTML = adminRows(); break;
+      case "ad-export": { var lg = adminLog().map(function (e) { return { time: e.t, event: e.type, details: e.note, device: e.dev }; }); download("dealdesk-activity-log-" + today() + ".csv", D.toCSV(lg, ["time", "event", "details", "device"]), "text/csv"); logEvent("export", "Activity log CSV (" + lg.length + " rows, not encrypted)"); save(); break; }
       case "img-clear": { var iv = $("#img-val"), nm = t.closest("form") && t.closest("form").elements.name; if (iv) { iv.value = ""; $("#img-prev").innerHTML = avatar({ id: "p", name: nm ? nm.value : "" }, t.getAttribute("data-kind"), "xl"); } break; }
       case "lock": lockNow("Locked."); break;
       case "gen-pass": {
@@ -833,27 +906,27 @@
         } }); break;
       case "change-pass": openModal('<h2>Change passphrase</h2><form id="change-pass-form" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="cp0">Current passphrase</label><input type="password" id="cp0" autocomplete="current-password"></div><div class="field"><label class="f" for="cp1">New passphrase</label><input type="password" id="cp1" autocomplete="new-password" data-gate="strength2"><div id="cp-strength"></div></div><div class="field"><label class="f" for="cp2">Repeat new passphrase</label><input type="password" id="cp2" autocomplete="new-password"></div><p class="hint">Old encrypted backups still open with the old passphrase. Download a fresh backup afterwards.</p><div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Change passphrase</button></div></form>'); break;
       case "rotate-keys": confirmBox("Reset join links? Links already sent to creators stop working, and so do codes they have not yet sent back.", "Reset", function () {
-        V.generateJoinKeys().then(function (k) { S.keys = k; return save(); }).then(function () { render(); toast("Join links reset. Copy the new link from Creators."); });
+        V.generateJoinKeys().then(function (k) { S.keys = k; logEvent("keys", "Creator join links reset"); S.meta.keysResetAt = new Date().toISOString(); return save(); }).then(function () { render(); toast("Join links reset. Copy the new link from Creators."); });
       }); break;
-      case "export-vault": V.seal(JSON.stringify(S), vaultKey, vaultMeta).then(function (env) { download("dealdesk-backup-" + today() + ".ddvault", env, "application/json"); toast("Encrypted backup downloaded"); }); break;
+      case "export-vault": V.seal(JSON.stringify(S), vaultKey, vaultMeta).then(function (env) { download("dealdesk-backup-" + today() + ".ddvault", env, "application/json"); logEvent("backup", "Encrypted backup downloaded"); S.meta.lastBackupAt = new Date().toISOString(); save(); toast("Encrypted backup downloaded"); }); break;
       case "import-vault": $("#file-vault").click(); break;
       case "merge-vault": $("#file-merge").click(); break;
       case "merge-all-theirs": $$("select[data-ckey]").forEach(function (s) { s.value = "theirs"; }); break;
       case "merge-all-mine": $$("select[data-ckey]").forEach(function (s) { s.value = "mine"; }); break;
       case "load-sample": {
         var s = window.DD_SAMPLE(); S.creators = S.creators.concat(s.creators); S.brands = S.brands.concat(s.brands); S.campaigns = S.campaigns.concat(s.campaigns);
-        save(); render(); toast("Sample data loaded"); break;
+        logEvent("sample", "Sample data loaded"); save(); render(); toast("Sample data loaded"); break;
       }
       case "remove-sample": confirmBox("Remove all sample brands, creators and campaigns? Your own data is kept.", "Remove", function () {
         var drop = function (x) { return !x.sample; }; S.brands = S.brands.filter(drop); S.creators = S.creators.filter(drop); S.campaigns = S.campaigns.filter(drop);
-        S.campaigns = S.campaigns.filter(function (c) { return byId(S.brands, c.brandId); }); save(); render(); toast("Sample data removed");
+        S.campaigns = S.campaigns.filter(function (c) { return byId(S.brands, c.brandId); }); logEvent("sample", "Sample data removed"); save(); render(); toast("Sample data removed");
       }); break;
       case "reset": dangerFlow({ title: "Delete all data", word: "DELETE", finalLabel: "Delete all data", canBackup: true,
         summary: "This permanently deletes <b>" + S.brands.length + " brands</b>, <b>" + S.creators.length + " creators</b> and <b>" + S.campaigns.length + " campaigns</b> from this browser. Your passphrase and settings are kept.",
-        run: function () { var keep = S.keys, st = S.settings; S = blank(); S.keys = keep; S.settings = st; ui.creators = crInit(); save(); render(); toast("All data deleted"); } }); break;
+        run: function () { var keep = S.keys, st = S.settings, au = S.audit, mt = S.meta, nb = S.brands.length, nc = S.creators.length; S = blank(); S.keys = keep; S.settings = st; S.audit = au; S.meta = mt; logEvent("delete", "Deleted all data (" + nb + " brands, " + nc + " creators)"); ui.creators = crInit(); save(); render(); toast("All data deleted"); } }); break;
       case "brand-new": openModal(brandForm()); break;
       case "brand-edit": if (b) openModal(brandForm(b)); break;
-      case "brand-del": if (b) confirmBox('Delete "' + b.name + '"? Its campaigns stay but lose the brand link.', "Delete", function () { S.brands = S.brands.filter(function (x) { return x.id !== b.id; }); save(); render(); toast("Brand deleted"); }, true); break;
+      case "brand-del": if (b) confirmBox('Delete "' + b.name + '"? Its campaigns stay but lose the brand link.', "Delete", function () { S.brands = S.brands.filter(function (x) { return x.id !== b.id; }); logEvent("delete", "Deleted brand " + b.name); save(); render(); toast("Brand deleted"); }, true); break;
       case "outreach": if (b) outreachModal(b); break;
       case "followup": if (b) followUpModal(b); break;
       case "log": if (b) logModal(b); break;
@@ -878,8 +951,8 @@
       }
       case "bk-contact": { var sc2 = selectedCreators(); sc2.forEach(function (c) { c.lastContact = today(); }); save(); render(); toast("Marked " + sc2.length + " as contacted today"); break; }
       case "bk-export": { var sc3 = selectedCreators(); download("creators-selected.csv", creatorsCSV(sc3), "text/csv"); toast("Exported " + sc3.length + " creators (not encrypted)"); break; }
-      case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; dangerFlow({ title: "Delete " + sc4.length + " creators", word: "DELETE", finalLabel: "Delete " + sc4.length + " creators", canBackup: true, summary: "This permanently deletes <b>" + sc4.length + " selected creators</b> and removes them from any campaigns.", run: function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); } }); break; }
-      case "creator-del": { var c = byId(S.creators, id); if (c) confirmBox('Delete "' + c.name + '"?', "Delete", function () { S.creators = S.creators.filter(function (x) { return x.id !== id; }); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return x !== id; }); }); save(); location.hash = "#/creators"; toast("Creator deleted"); }, true); break; }
+      case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; dangerFlow({ title: "Delete " + sc4.length + " creators", word: "DELETE", finalLabel: "Delete " + sc4.length + " creators", canBackup: true, summary: "This permanently deletes <b>" + sc4.length + " selected creators</b> and removes them from any campaigns.", run: function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); logEvent("delete", "Deleted " + sc4.length + " creators"); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); } }); break; }
+      case "creator-del": { var c = byId(S.creators, id); if (c) confirmBox('Delete "' + c.name + '"?', "Delete", function () { S.creators = S.creators.filter(function (x) { return x.id !== id; }); logEvent("delete", "Deleted creator " + c.name); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return x !== id; }); }); save(); location.hash = "#/creators"; toast("Creator deleted"); }, true); break; }
       case "kit-copy": { var kc = byId(S.creators, id); if (kc) copyText(kitText(kc), "Media kit text copied"); break; }
       case "copy-join": copyText($("#join-link").value, "Join link copied"); break;
       case "copy-join-out": copyText($("#join-out").value, "Code copied"); break;
@@ -887,8 +960,8 @@
       case "import-creators": $("#file-creators").click(); break;
       case "import-cityxo": $("#file-cityxo").click(); break;
       case "import-brands": $("#file-brands").click(); break;
-      case "export-creators": download("creators.csv", creatorsCSV(S.creators), "text/csv"); break;
-      case "export-brands": download("brands.csv", D.toCSV(S.brands.map(function (x) { return Object.assign({}, x, { contactName: x.contact.name, contactEmail: x.contact.email }); }), ["name", "handle", "category", "city", "budgetBand", "contactName", "contactEmail", "stage", "lastTouch", "nextFollowUp", "notes"]), "text/csv"); break;
+      case "export-creators": download("creators.csv", creatorsCSV(S.creators), "text/csv"); logEvent("export", "Creators CSV (" + S.creators.length + " rows, not encrypted)"); save(); break;
+      case "export-brands": logEvent("export", "Brands CSV (" + S.brands.length + " rows, not encrypted)"); save(); download("brands.csv", D.toCSV(S.brands.map(function (x) { return Object.assign({}, x, { contactName: x.contact.name, contactEmail: x.contact.email }); }), ["name", "handle", "category", "city", "budgetBand", "contactName", "contactEmail", "stage", "lastTouch", "nextFollowUp", "notes"]), "text/csv"); break;
     }
   });
 
@@ -905,12 +978,13 @@
   document.addEventListener("change", function (e) {
     var t = e.target, ch = t.getAttribute && t.getAttribute("data-change");
     if (!S) return;
+    if (ch === "ad-f") { ui.admin.type = t.value; ui.admin.n = 50; var ar = $("#ad-rows"); if (ar) ar.innerHTML = adminRows(); return; }
     if (ch === "img-pick") {
       var file = t.files && t.files[0], kind = t.getAttribute("data-kind"); if (!file) return;
       resizeImage(file, kind).then(function (u) { var o = { id: "p", name: "" }; o[kind === "logo" ? "logo" : "photo"] = u; $("#img-val").value = u; $("#img-prev").innerHTML = avatar(o, kind, "xl"); toast("Image ready. Save to keep it."); }).catch(function (er) { toast(er.message, true); });
       t.value = ""; return;
     }
-    if (ch === "autolock") { S.settings.autoLockMin = D.num(t.value, 15); save(); armIdle(); toast("Auto-lock set to " + t.value + " minutes"); return; }
+    if (ch === "autolock") { S.settings.autoLockMin = D.num(t.value, 15); logEvent("settings", "Auto-lock set to " + t.value + " minutes"); save(); armIdle(); toast("Auto-lock set to " + t.value + " minutes"); return; }
     if (t.id === "radar-cat") { ui.radar.cat = t.value; renderRadarList(); return; }
     if (t.id === "radar-pri") { ui.radar.pri = t.value; renderRadarList(); return; }
     if (ch === "cr-f") { ui.creators[t.getAttribute("data-k")] = t.value; ui.creators.page = 1; renderCreatorList(); return; }
@@ -935,6 +1009,7 @@
     if (t.getAttribute && t.getAttribute("data-gate") === "strength2") { $("#cp-strength").innerHTML = strengthHtml(t.value); return; }
     if (!S) return;
     if (t.id === "radar-q") { ui.radar.q = t.value; renderRadarList(); }
+    if (t.id === "ad-q") { ui.admin.q = t.value; ui.admin.n = 50; var ar2 = $("#ad-rows"); if (ar2) ar2.innerHTML = adminRows(); }
     else if (t.id === "cr-q") { ui.creators.q = t.value; renderCreatorList(); }
     else if (t.getAttribute && t.getAttribute("data-pitch")) { readPitchInputs(); updatePitchPreview(); }
     else if (t.getAttribute && t.getAttribute("data-cp")) { renderCampaignPreview(); }
@@ -989,7 +1064,7 @@
     try {
       var plain = await V.decryptJoin($("#join-code").value, S.keys.priv), nc = D.decodeJoin(plain);
       if (S.creators.some(function (x) { return D.lc(x.handle) === D.lc(nc.handle); })) return toast("@" + nc.handle + " is already in your roster.", true);
-      S.creators.push(nc); save(); render(); toast(nc.name + " added as Invited. Finish their checklist to onboard.");
+      S.creators.push(nc); logEvent("import", "Creator added from join code: " + nc.name); save(); render(); toast(nc.name + " added as Invited. Finish their checklist to onboard.");
     } catch (err) { toast(err.message, true); }
   }
   async function handleChangePass(f) {
@@ -998,8 +1073,8 @@
     if (errs.length) return showErrs(errs);
     var btn = $("button[type=submit]", f);
     try { setBusy(btn, true); await V.open(readVault(), cur); }
-    catch (err) { setBusy(btn, false); return showErrs(["Current passphrase is wrong."]); }
-    try { var v = await V.createVault(n1); vaultKey = v.key; vaultMeta = v.meta; await save(); closeModal(); toast("Passphrase changed. Download a fresh encrypted backup."); }
+    catch (err) { setBusy(btn, false); recordFail(); return showErrs(["Current passphrase is wrong."]); }
+    try { var v = await V.createVault(n1); vaultKey = v.key; vaultMeta = v.meta; logEvent("passphrase", "Passphrase changed"); S.meta.passChangedAt = new Date().toISOString(); await save(); closeModal(); toast("Passphrase changed. Download a fresh encrypted backup."); }
     catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
   }
   function fmtConflict(c, v) { return typeof v === "number" ? (c.field.indexOf("rate") >= 0 ? D.fmtINR(v) : D.fmtCompact(v)) : String(v == null || v === "" ? "(empty)" : v); }
@@ -1027,7 +1102,7 @@
       var res = D.mergeWorkspaces(S, pendingMerge, choices);
       S = normalize(res.merged); S.keys = S.keys || (await V.generateJoinKeys());
       pendingMerge = null; pendingMergeText = ""; ui.creators = crInit();
-      await save(); closeModal(); render(); toast("Merged. " + res.stats.addedCreators + " creators and " + res.stats.addedBrands + " brands added.");
+      logEvent("merge", "Merged a backup: " + res.stats.addedCreators + " creators, " + res.stats.addedBrands + " brands added, " + res.stats.combined + " combined"); await save(); closeModal(); render(); toast("Merged. " + res.stats.addedCreators + " creators and " + res.stats.addedBrands + " brands added.");
     } catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
   }
   async function handleRestore(f) {
@@ -1037,7 +1112,7 @@
       var r = await V.open(pendingRestore, $("#rs-pass").value), data = normalize(JSON.parse(r.plaintext));
       closeModal();
       confirmBox("Replace everything in this browser with the backup (" + data.brands.length + " brands, " + data.creators.length + " creators)?", "Restore", async function () {
-        S = data; if (!S.keys) S.keys = await V.generateJoinKeys(); await save(); render(); toast("Backup restored");
+        var keepAu = S.audit, keepMt = S.meta; S = data; if (!S.keys) S.keys = await V.generateJoinKeys(); S.audit = keepAu; S.meta = Object.assign({}, data.meta, keepMt); logEvent("restore", "Backup restored over this workspace"); await save(); render(); toast("Backup restored");
       }, true);
     } catch (err) { showErrs([err.message]); } finally { setBusy(btn, false); }
   }
@@ -1060,7 +1135,7 @@
           if (!cx.ok) throw new Error("This does not look like a CITY XO export. Save the Excel sheet as CSV and try again.");
           var fresh = cx.creators.filter(function (c) { return !S.creators.some(function (x) { return D.lc(x.handle) === D.lc(c.handle); }); });
           fresh.forEach(function (c) { S.creators.push(c); });
-          save(); render();
+          logEvent("import", "CITY XO export: " + fresh.length + " creators added"); save(); render();
           toast("Added " + fresh.length + " new creators. " + (cx.creators.length - fresh.length) + " already in the roster, " + cx.tests + " test rows skipped, " + cx.minors + " minors flagged.");
         } else if (input.id === "file-creators") {
           var rows = D.parseCSV(rd.result), added = 0, skipped = [];
@@ -1070,11 +1145,11 @@
             if (S.creators.some(function (x) { return D.lc(x.handle) === D.lc(c.handle); })) { skipped.push("row " + (i + 2) + ": @" + c.handle + " already exists"); return; }
             S.creators.push(c); added++;
           });
-          save(); render(); toast("Imported " + added + " creators" + (skipped.length ? ", skipped " + skipped.length + " (" + skipped[0] + ")" : ""), !added && skipped.length > 0);
+          logEvent("import", "Creators CSV: " + added + " added"); save(); render(); toast("Imported " + added + " creators" + (skipped.length ? ", skipped " + skipped.length + " (" + skipped[0] + ")" : ""), !added && skipped.length > 0);
         } else {
           var rows2 = D.parseCSV(rd.result), added2 = 0, skip2 = 0;
           rows2.forEach(function (r) { var b = D.brandFromRow(r); if (D.validateBrand(b).length) { skip2++; return; } S.brands.push(b); added2++; });
-          save(); render(); toast("Imported " + added2 + " brands" + (skip2 ? ", skipped " + skip2 : ""), !added2 && skip2 > 0);
+          logEvent("import", "Brands CSV: " + added2 + " added"); save(); render(); toast("Imported " + added2 + " brands" + (skip2 ? ", skipped " + skip2 : ""), !added2 && skip2 > 0);
         }
       } catch (err) { toast(err.message || "Could not read that file.", true); }
       input.value = "";
