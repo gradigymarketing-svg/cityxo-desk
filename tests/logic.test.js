@@ -1,0 +1,177 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const DD = require("../logic.js");
+
+const creators = [
+  { id: "a", name: "Asha", handle: "asha", niche: ["food", "lifestyle"], city: "Jabalpur", languages: ["hindi"], followers: 40000, avgViews: 20000, avgEngagements: 1200, rateReel: 8000, rateStory: 1500, status: "onboarded" },
+  { id: "b", name: "Bhav", handle: "bhav", niche: ["fitness"], city: "Bhopal", languages: ["hindi"], followers: 90000, avgViews: 30000, avgEngagements: 600, rateReel: 20000, status: "onboarded" },
+  { id: "c", name: "Chitra", handle: "chitra", niche: ["travel"], city: "Jabalpur", languages: ["english"], followers: 20000, avgViews: 9000, avgEngagements: 500, rateReel: 5000, status: "onboarded" },
+  { id: "d", name: "Dev", handle: "dev", niche: ["tech"], city: "Indore", followers: 15000, avgViews: 5000, rateReel: 4000, status: "invited" },
+];
+
+test("formatting", () => {
+  assert.equal(DD.fmtINR(1234567), "₹12,34,567");
+  assert.equal(DD.fmtINR(950), "₹950");
+  assert.equal(DD.fmtCompact(125000), "1.3L");
+  assert.equal(DD.fmtCompact(12500), "12.5K");
+  assert.equal(DD.fmtCompact(999), "999");
+});
+
+test("signal score is higher with more signals and decays with age", () => {
+  const none = DD.signalScore({ signals: {} }, "2026-12-01");
+  const some = DD.signalScore({ signals: { newLaunch: true, runningAds: true, hiringMarketing: true } }, "2026-12-01");
+  assert.equal(none.score, 0);
+  assert.ok(some.score >= 70 && some.score <= 100, "3 strong signals read as hot: " + some.score);
+  const old = DD.signalScore({ signals: { newLaunch: true, runningAds: true, hiringMarketing: true }, signalDate: "2026-06-01" }, "2026-12-01");
+  assert.ok(old.score < some.score);
+});
+
+test("creator fit rewards niche and city, penalises over-budget", () => {
+  const brand = { category: "cafe", city: "Jabalpur", budgetBand: "<25k" };
+  const asha = DD.creatorFit(brand, creators[0]);
+  const bhav = DD.creatorFit(brand, { ...creators[1], rateReel: 40000 });
+  assert.ok(asha.score > bhav.score);
+  assert.ok(asha.reasons.some(r => r.startsWith("Niche match")));
+  assert.ok(asha.reasons.some(r => r.startsWith("Same city")));
+  assert.ok(bhav.reasons.some(r => r.includes("above this budget")));
+});
+
+test("matchCreators sorts best first and drops zero scores", () => {
+  const m = DD.matchCreators({ category: "cafe", city: "Jabalpur", budgetBand: "25k-1L" }, creators, { n: 3 });
+  assert.equal(m[0].creator.id, "a");
+  assert.ok(m.every(x => x.score > 0));
+  assert.ok(m.length <= 3);
+});
+
+test("lead priority labels", () => {
+  const hot = DD.leadPriority({ category: "cafe", city: "Jabalpur", budgetBand: "25k-1L", signals: { newLaunch: true, runningAds: true, hiringMarketing: true } }, creators, "2026-12-01");
+  assert.equal(hot.label, "Hot");
+  const cold = DD.leadPriority({ category: "other", city: "Delhi", signals: {} }, creators, "2026-12-01");
+  assert.equal(cold.label, "Cold");
+});
+
+test("outreach copy mentions the strongest signal and uses contact first name", () => {
+  const t = DD.outreachLine({ name: "Lakeview Cafe", city: "Jabalpur", contact: { name: "Rohit Jain" }, signals: { newOutlet: true, runningAds: true } }, { name: "Gradigy", owner: "Sam" });
+  assert.match(t, /^Hi Rohit,/);
+  assert.match(t, /new outlet/i);
+  assert.match(t, /Gradigy/);
+  const h = DD.outreachLine({ name: "X", city: "Jabalpur", signals: {} }, {}, { tone: "hinglish" });
+  assert.match(h, /Hum Jabalpur/);
+});
+
+test("pitch totals, fee and cost per 1000 views", () => {
+  const p = DD.buildPitch({ name: "Lakeview" }, [{ creator: creators[0], reels: 2, stories: 2 }, { creator: creators[2], reels: 1 }], { name: "Agency" }, { feePct: 10 });
+  assert.equal(p.totalCost, 2 * 8000 + 2 * 1500 + 5000);
+  assert.equal(p.fee, Math.round(p.totalCost * 0.1));
+  assert.equal(p.totalViews, 2 * 20000 + 9000);
+  assert.ok(Math.abs(p.cpm - p.total / p.totalViews * 1000) < 1e-9);
+  assert.match(p.text, /estimate, not a guarantee/);
+});
+
+test("rate check needs 3 peers, then compares to roster median", () => {
+  const few = DD.rateCheck(creators[0], creators.slice(0, 2));
+  assert.equal(few.status, "few");
+  const roster = [
+    { id: "1", avgViews: 10000, rateReel: 5000 }, { id: "2", avgViews: 10000, rateReel: 6000 },
+    { id: "3", avgViews: 10000, rateReel: 7000 }, { id: "4", avgViews: 10000, rateReel: 6000 },
+  ];
+  assert.equal(DD.rateCheck({ id: "x", avgViews: 10000, rateReel: 15000 }, roster).status, "high");
+  assert.equal(DD.rateCheck({ id: "x", avgViews: 10000, rateReel: 6000 }, roster).status, "ok");
+  assert.equal(DD.rateCheck({ id: "x", avgViews: 10000, rateReel: 2000 }, roster).status, "low");
+  assert.equal(DD.rateCheck({ id: "x" }, roster).status, "missing");
+});
+
+test("checklist progress", () => {
+  const p = DD.checklistProgress({ checklist: { consent: true, pan: true } });
+  assert.equal(p.done, 2);
+  assert.equal(p.total, DD.CHECKLIST.length);
+  assert.equal(p.missing.length, DD.CHECKLIST.length - 2);
+});
+
+test("validation", () => {
+  assert.ok(DD.validateCreator({}).length >= 3);
+  assert.deepEqual(DD.validateCreator({ name: "A", handle: "@a.b_c", followers: "1,200", email: "a@b.co" }), []);
+  assert.ok(DD.validateCreator({ name: "A", handle: "bad handle!", followers: 5 }).length);
+  assert.ok(DD.validateBrand({ name: "" }).length);
+});
+
+test("follow-ups due and pipeline stats", () => {
+  const brands = [
+    { id: 1, stage: "pitched", nextFollowUp: "2026-11-30" }, { id: 2, stage: "pitched", nextFollowUp: "2026-12-05" },
+    { id: 3, stage: "won", nextFollowUp: "2026-11-01" }, { id: 4, stage: "replied" }, { id: 5, stage: "lead" },
+  ];
+  assert.deepEqual(DD.followUpsDue(brands, "2026-12-02").map(b => b.id), [1]);
+  const s = DD.pipelineStats(brands);
+  assert.equal(s.pitched, 4);
+  assert.equal(s.replyRate, 2 / 4);
+  assert.equal(s.winRate, 1 / 4);
+  assert.equal(DD.pipelineStats([]).replyRate, null);
+});
+
+test("campaign metrics and case study", () => {
+  const c = { title: "Monsoon", budget: 30000, results: { views: 150000, reach: 90000, likes: 6000, comments: 300, saves: 900, shares: 400, clicks: 800, sales: 120000 }, quote: "Great reach." };
+  const m = DD.campaignMetrics(c);
+  assert.equal(m.engagements, 7600);
+  assert.ok(Math.abs(m.er - 7600 / 150000) < 1e-9);
+  assert.equal(m.cpm, 200);
+  assert.equal(m.roas, 4);
+  const t = DD.caseStudyText(c, { name: "Lakeview" }, [creators[0]], { name: "Agency" });
+  assert.match(t, /1\.5L views/);
+  assert.match(t, /4\.0x of spend/);
+  assert.match(DD.caseStudyText({ title: "x" }, { name: "B" }, [], {}), /Add results/);
+  assert.equal(DD.campaignMetrics({ results: {} }).er, null);
+});
+
+test("csv parse handles quotes, commas, CRLF, BOM", () => {
+  const rows = DD.parseCSV('﻿Name,Handle,Niche\r\n"Asha, K",@asha,"food,lifestyle"\r\nBhav,bhav,fitness\r\n');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].name, "Asha, K");
+  assert.equal(rows[0].niche, "food,lifestyle");
+  assert.equal(DD.parseCSV("").length, 0);
+});
+
+test("csv export escapes quotes and blocks formula injection", () => {
+  const out = DD.toCSV([{ a: '=HYPERLINK("x")', b: 'say "hi", ok', c: -5 }], ["a", "b", "c"]);
+  assert.ok(out.includes("\"'=HYPERLINK"));
+  assert.ok(out.includes('"say ""hi"", ok"'));
+  assert.ok(out.endsWith(",-5"));
+});
+
+test("creator and brand rows", () => {
+  const c = DD.creatorFromRow({ name: "Z", handle: "@z", niche: "food;travel", followers: "12,000", avg_views: "4000", rate_reel: "3000" });
+  assert.deepEqual(c.niche, ["food", "travel"]);
+  assert.equal(c.followers, 12000);
+  assert.equal(c.handle, "z");
+  const b = DD.brandFromRow({ name: "B", category: "Cafe", newlaunch: "yes", runningads: "0" });
+  assert.equal(b.category, "cafe");
+  assert.equal(b.signals.newLaunch, true);
+  assert.equal(b.signals.runningAds, false);
+});
+
+test("join code round trip, unicode, and rejects garbage", () => {
+  const c = { name: "Ananya शर्मा", handle: "@ananya", niche: ["food"], city: "Jabalpur", languages: ["hindi"], followers: 5000, avgViews: 2000, rateReel: 2500, email: "a@b.co", consent: true };
+  const code = DD.encodeJoin(c);
+  assert.ok(code.startsWith("DD1."));
+  const back = DD.decodeJoin(code);
+  assert.equal(back.name, "Ananya शर्मा");
+  assert.equal(back.handle, "ananya");
+  assert.equal(back.status, "invited");
+  assert.equal(back.checklist.consent, true);
+  assert.throws(() => DD.decodeJoin("hello"), /creator code/);
+  assert.throws(() => DD.decodeJoin("DD1.%%%"), /damaged/);
+  assert.throws(() => DD.decodeJoin("DD1." + Buffer.from('{"name":""}').toString("base64")), /required/);
+  assert.throws(() => DD.decodeJoin("DD1." + Buffer.from("[1]").toString("base64")), /damaged/);
+});
+
+test("dates", () => {
+  assert.equal(DD.addDays("2026-12-30", 3), "2027-01-02");
+  assert.equal(DD.daysBetween("2026-11-01", "2026-12-01"), 30);
+});
+
+test("pitch allows stories only and zero reels", () => {
+  const p = DD.buildPitch({ name: "B" }, [{ creator: creators[0], reels: 0, stories: 2 }], {}, {});
+  assert.equal(p.totalCost, 3000);
+  assert.equal(p.totalViews, 0);
+  assert.match(p.text, /Deliverables: 2 Stories/);
+  assert.equal(p.cpm, null);
+});
