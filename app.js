@@ -20,6 +20,46 @@
     var l = D.socialLinks(c); if (!l.length) return "";
     return '<span class="socs no-print">' + l.map(function (x) { return '<a class="soc ' + x.key + '" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer" title="Open ' + esc(x.label) + ' in a new tab" aria-label="Open ' + esc(c.name) + "'s " + esc(x.label) + ' in a new tab">' + esc(short ? x.short : x.label) + "</a>"; }).join("") + "</span>";
   }
+  var IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]{20,70000}$/;
+  function safeImg(v) { return typeof v === "string" && IMG_RE.test(v) ? v : ""; }
+  function initialsOf(n) { var p = String(n || "?").replace(/\(sample\)/i, "").trim().split(/\s+/).filter(Boolean); return ((p[0] || "?").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase(); }
+  function toneOf(id) { var s = String(id || ""), h = 0, i; for (i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 4; }
+  function avatar(x, kind, size) {
+    var src = safeImg(kind === "logo" ? x.logo : x.photo);
+    return '<span class="av tone-' + toneOf(x.id) + (kind === "logo" ? " sq" : "") + (size ? " " + size : "") + '" aria-hidden="true">' + (src ? '<img src="' + src + '" alt="">' : esc(initialsOf(x.name))) + "</span>";
+  }
+  function imgField(kind, x) {
+    var photo = kind === "photo", cur = safeImg(photo ? x.photo : x.logo);
+    return '<div class="field imgfield" style="grid-column:1/-1"><label class="f">' + (photo ? "Profile photo" : "Brand logo") + '</label><div class="row"><span class="imgprev" id="img-prev">' + avatar(x.id ? x : { id: "new", name: x.name || "" }, photo ? "photo" : "logo", "xl") + "</span>" +
+      '<input type="hidden" name="' + (photo ? "photo" : "logo") + '" id="img-val" value="' + cur + '">' +
+      '<label class="btn sm filebtn">' + (photo ? "Choose photo" : "Choose logo") + '<input type="file" class="visually-hidden" accept="image/png,image/jpeg,image/webp" data-change="img-pick" data-kind="' + kind + '"></label>' +
+      '<button type="button" class="btn sm ghost" data-act="img-clear" data-kind="' + kind + '">Remove</button></div><div class="hint">PNG, JPG or WebP. It is shrunk on this device and stored encrypted with the rest of your data. Nothing is uploaded.</div></div>';
+  }
+  function resizeImage(file, kind) {
+    return new Promise(function (resolve, reject) {
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error("Please choose a PNG, JPG or WebP image."));
+      if (file.size > 8 * 1024 * 1024) return reject(new Error("That image is over 8 MB. Pick a smaller one."));
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error("Could not read that image.")); };
+      fr.onload = function () {
+        var im = new Image();
+        im.onerror = function () { reject(new Error("That file is not a usable image.")); };
+        im.onload = function () {
+          var N = 192, cv = document.createElement("canvas"); cv.width = N; cv.height = N; var cx = cv.getContext("2d");
+          cx.fillStyle = "#fff"; cx.fillRect(0, 0, N, N);
+          var w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) return reject(new Error("That file is not a usable image."));
+          var sc = kind === "logo" ? Math.min(N / w, N / h) : Math.max(N / w, N / h), dw = w * sc, dh = h * sc;
+          cx.drawImage(im, (N - dw) / 2, (N - dh) / 2, dw, dh);
+          var q = 0.82, out = cv.toDataURL("image/jpeg", q);
+          while (out.length > 40000 && q > 0.4) { q -= 0.12; out = cv.toDataURL("image/jpeg", q); }
+          if (!safeImg(out)) return reject(new Error("Could not process that image."));
+          resolve(out);
+        };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
   function handleLink(h) { return h ? "@" + esc(String(h).replace(/^@/, "")) : ""; }
   function fmtDate(iso) {
     if (!iso) return "";
@@ -158,15 +198,16 @@
     }
     side.style.display = ""; $("#app").style.display = ""; main.style.padding = ""; main.style.maxWidth = "";
     var due = D.followUpsDue(S.brands, today()).length;
-    side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><nav class="nav">' + NAV.map(function (n) {
+    side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div><div class="ws-switch">' + esc(S.agency.name || "Your agency") + '</div><nav class="nav">' + NAV.map(function (n) {
       var on = r.name === n[0] || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
-    }).join("") + '</nav><div class="side-foot">' + (memoryOnly ? "Saving is blocked in this browser. Download an encrypted backup from Data." : "Encrypted on this device.") + '<button class="btn sm lock-btn" data-act="lock">Lock now</button></div>';
+    }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
     var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, data: viewData };
     var fn = views[r.name] || viewDashboard;
-    main.innerHTML = fn(r);
-    var t = (NAV.filter(function (n) { return n[0] === r.name; })[0] || [0, "dealdesk"])[1];
+    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
+    var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
+    main.innerHTML = '<header class="topbar no-print"><div class="crumb">Workspace <span>/</span> ' + esc(t) + '</div><label class="gsearch"><span aria-hidden="true">&#8981;</span><input id="gsearch" type="search" placeholder="Search creators or brands, then press Enter" aria-label="Search creators and brands" autocomplete="off"></label><div class="top-actions"><span class="av tone-0 sm nom" title="' + esc(S.agency.owner || "You") + '">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + "</span></div></header>" + '<div class="page">' + body + "</div>";
     document.title = t + " - dealdesk";
     if (r.name === "radar") renderRadarList();
     if (r.name === "creators") renderCreatorList();
@@ -204,18 +245,18 @@
       stat(onboarded + "/" + S.creators.length, "Creators onboarded", "") + "</div>";
     h += '<div class="grid g2">';
     h += '<div class="card"><h2>Follow up today</h2>' + (due.length ? due.slice(0, 6).map(function (b) {
-      return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(b.name) + '</b><div class="small due">Due ' + relDay(b.nextFollowUp) + "</div></div>" +
+      return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div class="who">' + avatar(b, "logo") + '<div><b>' + esc(b.name) + '</b><div class="small due">Due ' + relDay(b.nextFollowUp) + "</div></div></div>" +
         '<div class="row no-print"><button class="btn sm primary" data-act="followup" data-id="' + esc(b.id) + '">Draft message</button></div></div>';
     }).join("") : '<p class="muted">Nothing due. Pitched brands get a follow-up date automatically.</p>') + "</div>";
     h += '<div class="card"><h2>Best leads right now</h2>' + (pri.length ? pri.slice(0, 5).map(function (x) {
-      return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(x.b.name) + "</b> " + priBadge(x.p) +
-        '<div class="small muted">' + (x.p.signal.reasons.slice(0, 2).join(", ") || "No signals yet") + "</div></div>" +
+      return '<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><div class="who">' + avatar(x.b, "logo") + '<div><b>' + esc(x.b.name) + "</b> " + priBadge(x.p) +
+        '<div class="small muted">' + (x.p.signal.reasons.slice(0, 2).join(", ") || "No signals yet") + "</div></div></div>" +
         '<a class="btn sm no-print" href="#/radar">View</a></div>';
     }).join("") : '<p class="muted">No open leads. Add brands in Brand Radar.</p>') + "</div></div>";
     h += '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>Pipeline</h2>' + funnel(st) + "</div>";
     h += '<div class="card"><h2>Creator onboarding</h2>' + (incomplete.length ? incomplete.slice(0, 5).map(function (c) {
       var p = D.checklistProgress(c);
-      return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + '</b></a><span class="small muted">' + p.done + "/" + p.total + '</span></div><div class="progress"><i style="width:' + p.pct + '%"></i></div></div>';
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><div class="who">' + avatar(c, "photo", "sm") + '<a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + '</b></a></div><span class="small muted">' + p.done + "/" + p.total + '</span></div><div class="progress"><i style="width:' + p.pct + '%"></i></div></div>';
     }).join("") : '<p class="muted">Every creator has a complete checklist.</p>') + "</div></div>";
     return h;
   }
@@ -255,7 +296,7 @@
     el.innerHTML = items.map(function (x) {
       var b = x.b, p = x.p;
       var stale = p.signal.ageDays > 60 ? '<span class="badge b-warm" title="Signals were noted a while ago">Signals ' + p.signal.ageDays + " days old</span> " : "";
-      return '<article class="lead"><div><div class="title"><b>' + esc(b.name) + "</b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(titleCase(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
+      return '<article class="lead"><div><div class="title">' + avatar(b, "logo", "sm") + '<b>' + esc(b.name) + "</b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(titleCase(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
         (b.stage === "pitched" ? ' <span class="badge b-muted">Already pitched</span>' : "") + "</div>" +
         '<div>' + (p.signal.reasons.length ? p.signal.reasons.map(function (r) { return '<span class="chip">' + esc(r) + "</span>"; }).join("") : '<span class="muted small">No signals ticked yet. Edit the brand to add what you have noticed.</span>') + "</div>" +
         '<div class="small muted" style="margin-top:6px">' + stale + (p.matches.length ? "Best fit: " + p.matches.map(function (m) { return esc(m.creator.name) + " (" + m.score + ")"; }).join(", ") : "No creator fits yet. Add creators or adjust the category.") + "</div>" +
@@ -270,7 +311,7 @@
     var cats = Object.keys(D.CATEGORY_NICHES);
     var bands = Object.keys(D.BUDGET_BANDS);
     return '<h2>' + (b.id ? "Edit brand" : "Add brand") + '</h2><form id="brand-form" data-id="' + esc(b.id || "") + '" novalidate><div id="form-errs"></div>' +
-      '<div class="fgrid"><div class="field"><label class="f" for="bf-name">Brand name *</label><input type="text" id="bf-name" name="name" value="' + esc(b.name) + '" required></div>' +
+      '<div class="fgrid">' + imgField("logo", b) + '<div class="field"><label class="f" for="bf-name">Brand name *</label><input type="text" id="bf-name" name="name" value="' + esc(b.name) + '" required></div>' +
       '<div class="field"><label class="f" for="bf-handle">Instagram handle</label><input type="text" id="bf-handle" name="handle" value="' + esc(b.handle) + '" placeholder="brandname"></div>' +
       '<div class="field"><label class="f" for="bf-cat">Category</label><select id="bf-cat" name="category">' + cats.map(function (c) { return '<option value="' + c + '"' + (b.category === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="bf-city">City</label><input type="text" id="bf-city" name="city" value="' + esc(b.city) + '"></div>' +
@@ -296,7 +337,7 @@
     var obj = {
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").replace(/^@/, "").trim(), category: f.get("category"), city: String(f.get("city") || "").trim(),
       budgetBand: f.get("budgetBand"), languages: D.splitList(f.get("languages")), contact: { name: String(f.get("contactName") || "").trim(), email: String(f.get("contactEmail") || "").trim(), phone: b && b.contact ? b.contact.phone : "" },
-      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), signals: {}
+      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), logo: safeImg(String(f.get("logo") || "")), signals: {}
     };
     D.SIGNALS.forEach(function (s) { obj.signals[s.key] = f.get("sig_" + s.key) === "on"; });
     var errs = D.validateBrand(obj); if (errs.length) return showErrs(errs);
@@ -331,7 +372,7 @@
       var items = S.brands.filter(function (b) { return b.stage === s; });
       return '<section class="col" aria-label="' + D.STAGE_LABEL[s] + '"><h3>' + D.STAGE_LABEL[s] + "<span>" + items.length + "</span></h3>" + items.map(function (b) {
         var dueNow = b.nextFollowUp && b.nextFollowUp <= t && s !== "won" && s !== "lost";
-        return '<div class="kcard"><b>' + esc(b.name) + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" +
+        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + esc(b.name) + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" +
           (b.lastTouch ? '<div class="small muted">Last touch ' + relDay(b.lastTouch) + "</div>" : "") +
           (b.nextFollowUp && s !== "won" && s !== "lost" ? '<div class="small ' + (dueNow ? "due" : "muted") + '">Follow up ' + relDay(b.nextFollowUp) + "</div>" : "") +
           '<select aria-label="Move ' + esc(b.name) + ' to stage" data-change="stage" data-id="' + esc(b.id) + '">' + D.STAGES.map(function (x) { return '<option value="' + x + '"' + (x === s ? " selected" : "") + ">" + D.STAGE_LABEL[x] + "</option>"; }).join("") + "</select>" +
@@ -393,7 +434,7 @@
     if (!matches.length) return h + '<div class="empty"><h3>No creator fits ' + esc(cur.name) + ' with these filters</h3><p>Loosen a filter above, or add creators with niches such as ' + esc((D.CATEGORY_NICHES[cur.category] || []).join(", ") || "the brand's category") + ".</p></div>";
     h += '<div class="split"><div class="card"><h2>Matched creators</h2>' + matches.map(function (m) {
       var c = m.creator, pk = ui.pitch.picks[c.id] || { on: false, reels: 1, stories: 0 };
-      return '<div class="pickrow"><input type="checkbox" data-pitch="1" data-pick="' + esc(c.id) + '" aria-label="Include ' + esc(c.name) + '"' + (pk.on ? " checked" : "") + '><div><b>' + esc(c.name) + '</b> <span class="score-pill">' + m.score + '</span> <span class="badge ' + (m.confidence === "high" ? "b-ok" : m.confidence === "medium" ? "b-warm" : "b-muted") + '" title="How complete the data behind this score is">' + m.confidence + ' confidence</span><div class="small muted">' + D.fmtCompact(c.followers) + " followers · " + D.fmtCompact(c.avgViews) + " avg views · " + D.fmtINR(c.rateReel) + "/Reel" + "</div></div>" +
+      return '<div class="pickrow"><input type="checkbox" data-pitch="1" data-pick="' + esc(c.id) + '" aria-label="Include ' + esc(c.name) + '"' + (pk.on ? " checked" : "") + '><div>' + avatar(c, "photo", "sm") + '<b>' + esc(c.name) + '</b> <span class="score-pill">' + m.score + '</span> <span class="badge ' + (m.confidence === "high" ? "b-ok" : m.confidence === "medium" ? "b-warm" : "b-muted") + '" title="How complete the data behind this score is">' + m.confidence + ' confidence</span><div class="small muted">' + D.fmtCompact(c.followers) + " followers · " + D.fmtCompact(c.avgViews) + " avg views · " + D.fmtINR(c.rateReel) + "/Reel" + "</div></div>" +
         '<label class="mini small">Reels <input type="number" min="0" max="20" data-pitch="1" data-reels="' + esc(c.id) + '" value="' + pk.reels + '"></label><label class="mini small">Stories <input type="number" min="0" max="50" data-pitch="1" data-stories="' + esc(c.id) + '" value="' + pk.stories + '"></label>' +
         '<div class="why">' + esc(m.reasons.join(" · ") || "Low fit") + "</div>" + (m.flags.length ? '<div class="flags">' + m.flags.map(function (f) { return '<span class="flag">' + esc(f) + "</span>"; }).join("") + "</div>" : "") + "</div>";
     }).join("") + '<div class="field" style="margin-top:14px"><label class="f" for="pt-goal">Campaign goal (shown in the pitch)</label><input type="text" id="pt-goal" data-pitch="1" value="' + esc(ui.pitch.goal) + '" placeholder="Drive walk-ins to the new outlet"></div></div>' +
@@ -501,7 +542,7 @@
       var badges = (c.status === "onboarded" ? '<span class="badge b-ok">Onboarded</span>' : '<span class="badge b-warm">Invited</span>') +
         (iss.indexOf("minor") >= 0 ? ' <span class="badge b-bad">Minor</span>' : "") + (iss.indexOf("dup") >= 0 ? ' <span class="badge b-warm">Duplicate?</span>' : "") +
         (c.vet ? ' <span class="badge ' + (c.vet === "proceed" ? "b-ok" : c.vet === "drop" ? "b-bad" : "b-warm") + '">' + titleCase(c.vet) + "</span>" : "") + (c.availability === "busy" ? ' <span class="badge b-muted">Busy</span>' : "");
-      return '<tr><td><input type="checkbox" data-change="cr-sel" data-id="' + esc(c.id) + '" aria-label="Select ' + esc(c.name) + '"' + (u.sel[c.id] ? " checked" : "") + '></td><td><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + badges + "</div>" + socialBtns(c, true) + "</td>" +
+      return '<tr><td><input type="checkbox" data-change="cr-sel" data-id="' + esc(c.id) + '" aria-label="Select ' + esc(c.name) + '"' + (u.sel[c.id] ? " checked" : "") + '></td><td><div class="who">' + avatar(c, "photo") + '<div><a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + "</b></a>" + sampleBadge(c) + '<div class="small muted">' + handleLink(c.handle) + " " + badges + "</div>" + socialBtns(c, true) + "</div></div></td>" +
         "<td>" + D.splitList(c.niche).map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + '<div class="small muted">' + esc(c.city) + "</div>" + D.splitList(c.tags).map(function (n) { return '<span class="chip plain">#' + esc(n) + "</span>"; }).join("") + "</td><td>" + inl(c, "followers", "Followers") + "</td><td>" + inl(c, "avgViews", "Average views") + "</td><td>" + inl(c, "rateReel", "Reel rate") +
         '</td><td style="min-width:90px"><div class="small">' + pc + '%</div><div class="progress"><i style="width:' + pc + '%"></i></div></td><td class="small">' + (c.lastContact ? esc(fmtDate(c.lastContact)) : '<span class="muted">never</span>') + "</td></tr>";
     }).join("") + "</tbody></table></div>" + pager;
@@ -522,7 +563,7 @@
   function creatorFields(c) {
     c = c || {};
     function inp(id, name, label, val, type, extra) { return '<div class="field"><label class="f" for="' + id + '">' + label + '</label><input type="' + (type || "text") + '" id="' + id + '" name="' + name + '" value="' + esc(val == null ? "" : val) + '" ' + (extra || "") + "></div>"; }
-    return '<div class="fgrid">' + inp("cf-name", "name", "Name *", c.name) + inp("cf-handle", "handle", "Instagram handle *", c.handle, "text", 'placeholder="username"') +
+    return '<div class="fgrid">' + imgField("photo", c) + inp("cf-name", "name", "Name *", c.name) + inp("cf-handle", "handle", "Instagram handle *", c.handle, "text", 'placeholder="username"') +
       inp("cf-niche", "niche", "Niche (comma separated)", (c.niche || []).join(", "), "text", 'placeholder="food, lifestyle"') + inp("cf-city", "city", "City", c.city) +
       inp("cf-lang", "languages", "Languages", (c.languages || []).join(", "), "text", 'placeholder="hindi, english"') + inp("cf-fol", "followers", "Followers *", c.followers || "", "number", 'min="0"') +
       inp("cf-views", "avgViews", "Average Reel views (last 10 Reels)", c.avgViews || "", "number", 'min="0"') + inp("cf-eng", "avgEngagements", "Average likes+comments+saves+shares per Reel", c.avgEngagements || "", "number", 'min="0"') +
@@ -539,6 +580,7 @@
       languages: D.splitList(f.get("languages")), followers: D.num(f.get("followers")), avgViews: D.num(f.get("avgViews")), avgEngagements: D.num(f.get("avgEngagements")),
       rateReel: D.num(f.get("rateReel")), rateStory: D.num(f.get("rateStory")), rateStatic: Math.round(D.num(f.get("rateReel")) * 0.6),
       email: String(f.get("email") || "").trim(), phone: String(f.get("phone") || "").trim(),
+      photo: safeImg(String(f.get("photo") || "")),
       social: { youtube: String(f.get("s_youtube") || "").trim(), facebook: String(f.get("s_facebook") || "").trim(), linkedin: String(f.get("s_linkedin") || "").trim(), x: String(f.get("s_x") || "").trim(), website: String(f.get("s_website") || "").trim() }, notes: f.get("notes") !== null ? f.get("notes") : undefined, status: f.get("status") || undefined
     }, extra = {};
     if (f.get("tags") !== null) { extra.tags = D.splitList(f.get("tags")); extra.pastBrands = D.splitList(f.get("pastBrands")); extra.vet = String(f.get("vet") || ""); extra.availability = String(f.get("availability") || ""); }
@@ -555,7 +597,7 @@
     var rc = D.rateCheck(c, onb), pr = D.checklistProgress(c);
     var er = D.engagementRate(c);
     var past = S.campaigns.filter(function (cp) { return cp.creatorIds.indexOf(c.id) >= 0; });
-    var h = '<div class="page-head no-print"><div><h1>' + esc(c.name) + sampleBadge(c) + "</h1><p>" + handleLink(c.handle) + " · " + (c.status === "onboarded" ? "Onboarded" : "Invited, not yet onboarded") + "</p>" + socialBtns(c, false) + '</div><div class="row"><a class="btn" href="#/creators">Back</a><button class="btn danger" data-act="creator-del" data-id="' + esc(c.id) + '">Delete</button></div></div>';
+    var h = '<div class="page-head no-print"><div><h1>' + avatar(c, "photo", "xl") + esc(c.name) + sampleBadge(c) + "</h1><p>" + handleLink(c.handle) + " · " + (c.status === "onboarded" ? "Onboarded" : "Invited, not yet onboarded") + "</p>" + socialBtns(c, false) + '</div><div class="row"><a class="btn" href="#/creators">Back</a><button class="btn danger" data-act="creator-del" data-id="' + esc(c.id) + '">Delete</button></div></div>';
     h += '<div class="split"><div class="no-print"><form id="creator-edit-form" data-id="' + esc(c.id) + '" class="card" novalidate><h2>Details</h2><div id="form-errs"></div>' + creatorFields(c) +
       '<div class="field"><label class="f" for="cf-status">Status</label><select id="cf-status" name="status"><option value="invited"' + (c.status === "invited" ? " selected" : "") + '>Invited</option><option value="onboarded"' + (c.status === "onboarded" ? " selected" : "") + '>Onboarded</option></select></div>' +
       '<h3 style="margin-top:6px">Agency tracking</h3><div class="fgrid"><div class="field"><label class="f" for="cf-tags">Tags (comma separated)</label><input type="text" id="cf-tags" name="tags" value="' + esc((c.tags || []).join(", ")) + '" placeholder="top, jabalpur-food"></div><div class="field"><label class="f" for="cf-past">Past brand partners (comma separated)</label><input type="text" id="cf-past" name="pastBrands" value="' + esc((c.pastBrands || []).join(", ")) + '" placeholder="used to flag competitor conflicts"></div>' +
@@ -567,7 +609,7 @@
         return '<label class="check" style="margin-bottom:8px"><input type="checkbox" data-change="check" data-id="' + esc(c.id) + '" data-key="' + i.key + '"' + (c.checklist[i.key] ? " checked" : "") + "> " + esc(i.label) + "</label>";
       }).join("") + '<p class="hint">This tracks what you have collected. Keep sensitive numbers in your own secure system, not here.</p></div>' +
       '<div class="card" style="margin-top:16px"><h2>Rate check</h2><div class="callout ' + (rc.status === "high" ? "bad" : rc.status === "low" ? "warn" : "") + '">' + esc(rc.message) + (rc.median ? " Your roster median is " + D.fmtINR(rc.median) + " per 1,000 views." : "") + '</div><p class="hint">Compares only against the other onboarded creators in your roster, not outside market data.</p></div></div>';
-    h += '<div><div class="kit" id="kit"><div class="kit-top"><span>' + esc(S.agency.name || "Creator media kit") + '</span><span>Creator media kit</span></div><h1>' + esc(c.name) + '</h1><div class="muted">' + handleLink(c.handle) + (c.city ? " · " + esc(c.city) : "") + '</div><div style="margin-top:8px">' +
+    h += '<div><div class="kit" id="kit"><div class="kit-top"><span>' + esc(S.agency.name || "Creator media kit") + '</span><span>Creator media kit</span></div><h1>' + avatar(c, "photo", "xl") + esc(c.name) + '</h1><div class="muted">' + handleLink(c.handle) + (c.city ? " · " + esc(c.city) : "") + '</div><div style="margin-top:8px">' +
       D.splitList(c.niche).map(function (n) { return '<span class="chip">' + esc(n) + "</span>"; }).join("") + D.splitList(c.languages).map(function (n) { return '<span class="chip plain">' + esc(n) + "</span>"; }).join("") + "</div>" +
       '<div class="tiles"><div class="tile"><div class="n">' + D.fmtCompact(c.followers) + '</div><div class="l">Followers</div></div><div class="tile"><div class="n">' + D.fmtCompact(c.avgViews) + '</div><div class="l">Avg Reel views</div></div><div class="tile"><div class="n">' + (er == null ? "-" : (er * 100).toFixed(1) + "%") + '</div><div class="l">Engagement of views</div></div></div>' +
       '<h3>Rates</h3><table><tbody><tr><td>Reel</td><td><b>' + D.fmtINR(c.rateReel) + '</b></td></tr><tr><td>Story</td><td><b>' + D.fmtINR(c.rateStory) + '</b></td></tr><tr><td>Static post</td><td><b>' + D.fmtINR(c.rateStatic) + "</b></td></tr></tbody></table>" +
@@ -775,6 +817,7 @@
     var b = id ? byId(S.brands, id) : null;
     switch (act) {
       case "close": closeModal(); break;
+      case "img-clear": { var iv = $("#img-val"), nm = t.closest("form") && t.closest("form").elements.name; if (iv) { iv.value = ""; $("#img-prev").innerHTML = avatar({ id: "p", name: nm ? nm.value : "" }, t.getAttribute("data-kind"), "xl"); } break; }
       case "lock": lockNow("Locked."); break;
       case "gen-pass": {
         lastGenerated = V.generatePassphrase(); $("#gc-pass").value = lastGenerated; $("#gc-pass2").value = lastGenerated; $("#gc-strength").innerHTML = strengthHtml(lastGenerated);
@@ -849,9 +892,24 @@
     }
   });
 
+  document.addEventListener("keydown", function (e) {
+    var t = e.target; if (!S || e.key !== "Enter" || !t || t.id !== "gsearch") return;
+    e.preventDefault(); var v = String(t.value || "").trim(), q = D.lc(v); if (!q) return;
+    var hitC = S.creators.some(function (c) { return (D.lc(c.name) + " " + D.lc(c.handle) + " " + D.lc(c.city)).indexOf(q) >= 0; });
+    var hitB = S.brands.some(function (b) { return (D.lc(b.name) + " " + D.lc(b.city) + " " + D.lc(b.category)).indexOf(q) >= 0; });
+    if (!hitC && !hitB) { toast("Nothing found for \u201c" + v + "\u201d", true); return; }
+    var target = hitC ? "#/creators" : "#/radar";
+    if (hitC) { ui.creators = crInit(); ui.creators.q = v; } else { ui.radar.q = v; }
+    if (location.hash === target) render(); else location.hash = target;
+  });
   document.addEventListener("change", function (e) {
     var t = e.target, ch = t.getAttribute && t.getAttribute("data-change");
     if (!S) return;
+    if (ch === "img-pick") {
+      var file = t.files && t.files[0], kind = t.getAttribute("data-kind"); if (!file) return;
+      resizeImage(file, kind).then(function (u) { var o = { id: "p", name: "" }; o[kind === "logo" ? "logo" : "photo"] = u; $("#img-val").value = u; $("#img-prev").innerHTML = avatar(o, kind, "xl"); toast("Image ready. Save to keep it."); }).catch(function (er) { toast(er.message, true); });
+      t.value = ""; return;
+    }
     if (ch === "autolock") { S.settings.autoLockMin = D.num(t.value, 15); save(); armIdle(); toast("Auto-lock set to " + t.value + " minutes"); return; }
     if (t.id === "radar-cat") { ui.radar.cat = t.value; renderRadarList(); return; }
     if (t.id === "radar-pri") { ui.radar.pri = t.value; renderRadarList(); return; }

@@ -262,7 +262,7 @@
   }
   function mergeCreators(keep, drop) {
     var m = Object.assign({}, keep);
-    ["name", "city", "email", "phone", "vet", "availability", "lastContact"].forEach(function (k) { if (!m[k] && drop[k]) m[k] = drop[k]; });
+    ["name", "city", "email", "phone", "vet", "availability", "lastContact", "photo"].forEach(function (k) { if (!m[k] && drop[k]) m[k] = drop[k]; });
     ["followers", "avgViews", "avgEngagements", "rateReel", "rateStory", "rateStatic"].forEach(function (k) { if (!(num(m[k]) > 0) && num(drop[k]) > 0) m[k] = drop[k]; });
     ["niche", "languages", "tags", "pastBrands"].forEach(function (k) {
       var seenK = {}; m[k] = splitList(m[k]).concat(splitList(drop[k])).filter(function (v) { var key = lc(v); if (seenK[key]) return false; seenK[key] = true; return true; });
@@ -671,6 +671,7 @@
       var nn = mergeNotes(m.notes, t.notes); if (nn !== (m.notes || "")) { m.notes = nn; changed = true; }
       var lg = unionLog(m.log, t.log, function (x) { return x.date + "|" + x.note; }); if (lg.length !== (m.log || []).length) { m.log = lg; changed = true; }
       m.checklist = m.checklist || {}; Object.keys(t.checklist || {}).forEach(function (k) { if (t.checklist[k] && !m.checklist[k]) { m.checklist[k] = true; changed = true; } });
+      if (!m.photo && t.photo) { m.photo = t.photo; changed = true; }
       Object.keys(t.social || {}).forEach(function (k) { m.social = m.social || {}; if (t.social[k] && !m.social[k]) { m.social[k] = t.social[k]; changed = true; } });
       if (t.minor === true && m.minor !== true) { m.minor = true; changed = true; }
       if (m.age == null && t.age != null) { m.age = t.age; changed = true; }
@@ -683,6 +684,7 @@
       ["handle", "category", "city", "budgetBand", "stage", "nextFollowUp", "signalDate"].forEach(function (f) {
         if (pick("brand", m, label, f, m[f], t[f], function (v) { m[f] = v; })) changed = true;
       });
+      if (!m.logo && t.logo) { m.logo = t.logo; changed = true; }
       m.contact = m.contact || {}; ["name", "email", "phone"].forEach(function (f) { if (blankV(m.contact[f]) && !blankV((t.contact || {})[f])) { m.contact[f] = t.contact[f]; changed = true; } });
       m.signals = m.signals || {}; Object.keys(t.signals || {}).forEach(function (k) { if (t.signals[k] && !m.signals[k]) { m.signals[k] = true; changed = true; } });
       var cu = uniqLower(m.competitors, t.competitors); if (cu.length !== splitList(m.competitors).length) changed = true; m.competitors = cu;
