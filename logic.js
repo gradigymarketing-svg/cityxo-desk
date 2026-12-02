@@ -1,0 +1,495 @@
+/* dealdesk logic: pure functions, no DOM. Works in the browser (window.DD) and in Node (module.exports). */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.DD = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  /* ------------------------------------------------------------ constants */
+  var STAGES = ["lead", "pitched", "replied", "negotiating", "won", "lost"];
+  var STAGE_LABEL = { lead: "Lead", pitched: "Pitched", replied: "Replied", negotiating: "Negotiating", won: "Won", lost: "Lost" };
+
+  // Signals a brand may be about to spend on influencers. Weights are heuristics, not measured facts.
+  var SIGNALS = [
+    { key: "newLaunch", label: "New launch or rebrand", weight: 20 },
+    { key: "runningAds", label: "Running Instagram/Meta ads", weight: 18 },
+    { key: "hiringMarketing", label: "Hiring marketing or social role", weight: 14 },
+    { key: "newOutlet", label: "New outlet or product line", weight: 14 },
+    { key: "festivalSeason", label: "Festival or season push coming", weight: 10 },
+    { key: "recentFunding", label: "Recently funded or expanding", weight: 10 },
+    { key: "noInfluencerYet", label: "Posts little creator content yet", weight: 8 },
+    { key: "igActive", label: "Active on Instagram (posts weekly)", weight: 6 }
+  ];
+
+  // Category -> creator niches that fit it. Editable by the user in the UI via settings if they wish.
+  var CATEGORY_NICHES = {
+    hotel: ["travel", "hotel", "lifestyle", "food", "luxury", "staycation"],
+    restaurant: ["food", "foodie", "lifestyle", "nightlife"],
+    cafe: ["food", "foodie", "lifestyle", "coffee"],
+    fashion: ["fashion", "lifestyle", "beauty", "luxury"],
+    beauty: ["beauty", "skincare", "fashion", "lifestyle"],
+    fitness: ["fitness", "health", "wellness", "lifestyle"],
+    tech: ["tech", "gadgets", "education", "gaming"],
+    education: ["education", "career", "tech", "lifestyle"],
+    realestate: ["lifestyle", "finance", "home", "travel"],
+    retail: ["lifestyle", "fashion", "food", "home"],
+    travel: ["travel", "lifestyle", "adventure", "food"],
+    wedding: ["wedding", "fashion", "lifestyle", "beauty"],
+    other: []
+  };
+
+  var BUDGET_BANDS = {
+    "<25k": { min: 0, max: 25000 },
+    "25k-1L": { min: 25000, max: 100000 },
+    "1L-5L": { min: 100000, max: 500000 },
+    "5L+": { min: 500000, max: 5000000 },
+    unknown: { min: 0, max: Infinity }
+  };
+
+  var CHECKLIST = [
+    { key: "consent", label: "Consent to share profile with brands" },
+    { key: "contract", label: "Signed creator agreement" },
+    { key: "pan", label: "PAN collected" },
+    { key: "gst", label: "GST status confirmed (registered or not)" },
+    { key: "bank", label: "Payment details collected (by your finance process)" },
+    { key: "disclosure", label: "Briefed on ad disclosure rules (#ad / paid partnership label)" }
+  ];
+
+  /* ------------------------------------------------------------ helpers */
+  function num(x, d) {
+    var n = typeof x === "number" ? x : parseFloat(String(x == null ? "" : x).replace(/[, ₹]/g, ""));
+    return isFinite(n) ? n : d === undefined ? 0 : d;
+  }
+  function lc(s) { return String(s == null ? "" : s).trim().toLowerCase(); }
+  function splitList(s) {
+    if (Array.isArray(s)) return s.map(lc).filter(Boolean);
+    return String(s == null ? "" : s).split(/[,;|/]/).map(lc).filter(Boolean);
+  }
+  function median(arr) {
+    var a = arr.filter(function (x) { return isFinite(x); }).sort(function (x, y) { return x - y; });
+    if (!a.length) return null;
+    var m = Math.floor(a.length / 2);
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  }
+  function daysBetween(a, b) { return Math.floor((new Date(b) - new Date(a)) / 86400000); }
+  function todayISO(d) {
+    if (d) return new Date(d).toISOString().slice(0, 10);
+    var x = new Date(); // local calendar date, so IST mornings do not show yesterday
+    return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  }
+  function addDays(iso, n) { var d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function fmtINR(n) {
+    n = Math.round(num(n));
+    var s = String(Math.abs(n)), last = s.slice(-3), rest = s.slice(0, -3);
+    if (rest) last = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + last;
+    return (n < 0 ? "-" : "") + "₹" + last;
+  }
+  function fmtCompact(n) {
+    n = num(n);
+    if (n >= 1e7) return (n / 1e7).toFixed(1).replace(/\.0$/, "") + "Cr";
+    if (n >= 1e5) return (n / 1e5).toFixed(1).replace(/\.0$/, "") + "L";
+    if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+    return String(Math.round(n));
+  }
+  function uid(prefix) { return (prefix || "id") + "_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3); }
+
+  /* ------------------------------------------------------------ brand signal score */
+  // Signals decay: a signal noted long ago counts less. signalDate is optional (ISO); no date = full weight.
+  function signalScore(brand, today) {
+    var s = (brand && brand.signals) || {};
+    var age = brand && brand.signalDate ? daysBetween(brand.signalDate, today || todayISO()) : 0;
+    var decay = age <= 30 ? 1 : age <= 60 ? 0.75 : age <= 120 ? 0.5 : 0.3;
+    var total = 0, reasons = [];
+    SIGNALS.forEach(function (sig) {
+      if (s[sig.key]) { total += sig.weight; reasons.push(sig.label); }
+    });
+    var max = SIGNALS.reduce(function (a, x) { return a + x.weight; }, 0);
+    // Normalise so that ~3 strong signals already read as "hot": scale to 100 with a soft cap.
+    var raw = Math.min(100, Math.round((total / (max * 0.55)) * 100 * decay));
+    return { score: raw, reasons: reasons, decay: decay, ageDays: age };
+  }
+
+  /* ------------------------------------------------------------ creator fit */
+  function categoryNiches(cat) { return CATEGORY_NICHES[lc(cat)] || []; }
+
+  function creatorFit(brand, creator) {
+    var reasons = [], score = 0;
+    var want = categoryNiches(brand.category);
+    var have = splitList(creator.niche);
+    // "lifestyle" appears in most categories, so on its own it is only a weak signal.
+    var strongWant = want.filter(function (n) { return n !== "lifestyle"; });
+    var overlap = have.filter(function (n) { return strongWant.indexOf(n) >= 0; });
+    if (overlap.length) { score += Math.min(40, 28 + 8 * (overlap.length - 1)); reasons.push("Niche match: " + overlap.join(", ")); }
+    else if (have.indexOf(lc(brand.category)) >= 0) { score += 36; reasons.push("Niche match: " + lc(brand.category)); }
+    else if (have.indexOf("lifestyle") >= 0 && want.indexOf("lifestyle") >= 0) { score += 10; reasons.push("General lifestyle creator"); }
+
+    var bc = lc(brand.city), cc = lc(creator.city);
+    if (bc && cc && bc === cc) { score += 20; reasons.push("Same city: " + creator.city); }
+    else if (bc && cc) { score += 3; }
+
+    var bl = splitList(brand.languages), cl = splitList(creator.languages);
+    var langOverlap = bl.filter(function (l) { return cl.indexOf(l) >= 0; });
+    if (langOverlap.length) { score += 6; reasons.push("Language: " + langOverlap.join(", ")); }
+
+    var views = num(creator.avgViews), followers = num(creator.followers);
+    var er = engagementRate(creator);
+    if (er != null) {
+      if (er >= 0.05) { score += 10; reasons.push("Strong engagement (" + (er * 100).toFixed(1) + "%)"); }
+      else if (er >= 0.025) { score += 6; reasons.push("Healthy engagement (" + (er * 100).toFixed(1) + "%)"); }
+      else if (er >= 0.01) score += 2;
+    }
+    if (followers > 0 && views > 0) {
+      var vf = views / followers;
+      if (vf >= 0.3) { score += 4; reasons.push("Views hold up vs followers (" + Math.round(vf * 100) + "%)"); }
+    }
+
+    var band = BUDGET_BANDS[brand.budgetBand] || BUDGET_BANDS.unknown;
+    var rate = num(creator.rateReel);
+    if (rate > 0 && band.max !== Infinity) {
+      if (rate <= band.max * 0.5) { score += 6; reasons.push("Rate fits budget (" + fmtINR(rate) + "/reel)"); }
+      else if (rate > band.max) { score -= 15; reasons.push("Reel rate is above this budget band"); }
+    }
+    if (creator.status && creator.status !== "onboarded") score -= 10;
+    return { score: Math.max(0, Math.min(100, Math.round(score))), reasons: reasons };
+  }
+
+  function engagementRate(c) {
+    var v = num(c.avgViews), e = num(c.avgEngagements);
+    if (v > 0 && e > 0) return e / v;
+    var f = num(c.followers), er = num(c.er);
+    if (er > 0) return er > 1 ? er / 100 : er;
+    if (f > 0 && e > 0) return e / f;
+    return null;
+  }
+
+  function matchCreators(brand, creators, opts) {
+    opts = opts || {};
+    var n = opts.n || 5;
+    var scored = (creators || []).map(function (c) {
+      var f = creatorFit(brand, c);
+      return { creator: c, score: f.score, reasons: f.reasons };
+    });
+    scored.sort(function (a, b) { return b.score - a.score || num(b.creator.avgViews) - num(a.creator.avgViews); });
+    return scored.filter(function (x) { return x.score > 0; }).slice(0, n);
+  }
+
+  /* ------------------------------------------------------------ lead priority */
+  function leadPriority(brand, creators, today) {
+    var sig = signalScore(brand, today);
+    var matches = matchCreators(brand, creators, { n: 3 });
+    var fit = matches.length ? Math.round(matches.reduce(function (a, m) { return a + m.score; }, 0) / matches.length) : 0;
+    var priority = Math.round(0.6 * sig.score + 0.4 * fit);
+    var label = priority >= 65 ? "Hot" : priority >= 40 ? "Warm" : "Cold";
+    return { priority: priority, label: label, signal: sig, fit: fit, matches: matches };
+  }
+
+  /* ------------------------------------------------------------ outreach copy */
+  function pickSignalHook(brand) {
+    var s = brand.signals || {};
+    var order = ["newLaunch", "newOutlet", "festivalSeason", "runningAds", "hiringMarketing", "recentFunding", "noInfluencerYet", "igActive"];
+    for (var i = 0; i < order.length; i++) if (s[order[i]]) return order[i];
+    return null;
+  }
+
+  function outreachLine(brand, agency, opts) {
+    opts = opts || {};
+    var name = brand.name || "your brand";
+    var contact = brand.contact && brand.contact.name ? brand.contact.name.split(" ")[0] : "";
+    var hi = contact ? "Hi " + contact + "," : "Hi team,";
+    var hook = pickSignalHook(brand);
+    var openers = {
+      newLaunch: "Saw the new launch at " + name + ". Congratulations.",
+      newOutlet: "Noticed the new outlet from " + name + ". Congratulations on the expansion.",
+      festivalSeason: "With the festive season coming, " + name + " is likely planning its push.",
+      runningAds: "Noticed " + name + " is running ads on Instagram right now.",
+      hiringMarketing: "Saw " + name + " is growing its marketing team.",
+      recentFunding: "Congratulations on the recent growth at " + name + ".",
+      noInfluencerYet: "I went through " + name + "'s Instagram and there is a clear space for creator-led content.",
+      igActive: "Your Instagram at " + name + " is active, and that is a good base for creator work."
+    };
+    var open = hook ? openers[hook] : "I follow what " + name + " is doing on Instagram.";
+    var city = brand.city ? " in " + brand.city : "";
+    var pitch = "We work with local creators" + city + " and match them to brands by audience and budget. I can share 3 creators who fit " + name + " with their numbers, plus a simple plan.";
+    var ask = "Would it be useful if I sent that over this week?";
+    var sign = (agency && agency.name ? "\n" + (agency.owner || "") + (agency.owner ? ", " : "") + agency.name : "");
+    if (opts.tone === "hinglish") {
+      return hi + "\n" + open + " Hum " + (brand.city || "local") + " ke creators ke saath kaam karte hain aur brand ke audience aur budget ke hisaab se match karte hain. Kya main 3 creators ke numbers aur ek simple plan bhej sakta/sakti hoon?" + sign;
+    }
+    return hi + "\n" + open + " " + pitch + " " + ask + sign;
+  }
+
+  function followUpLine(brand, daysSince) {
+    var name = brand.name || "your team";
+    var contact = brand.contact && brand.contact.name ? brand.contact.name.split(" ")[0] : "";
+    var hi = contact ? "Hi " + contact + "," : "Hi,";
+    if (daysSince >= 14) return hi + "\nI will close this loop on my side. If creator content becomes a priority for " + name + " later, I am happy to pick it up then. Thanks for your time.";
+    return hi + "\nFollowing up on my earlier note. I put together a short shortlist for " + name + " with creators, expected views and costs. Shall I share it here?";
+  }
+
+  /* ------------------------------------------------------------ pitch */
+  function expectedViews(creator) { return Math.round(num(creator.avgViews)); }
+
+  function buildPitch(brand, picks, agency, opts) {
+    opts = opts || {};
+    var lines = [];
+    var perCreator = picks.map(function (p) {
+      var c = p.creator || p;
+      var reels = p.reels !== undefined ? Math.max(0, num(p.reels)) : Math.max(0, num(opts.reelsEach, 1));
+      var stories = Math.max(0, num(p.stories !== undefined ? p.stories : opts.storiesEach, 0));
+      var cost = reels * num(c.rateReel) + stories * num(c.rateStory);
+      var views = reels * expectedViews(c);
+      return { creator: c, reels: reels, stories: stories, cost: cost, views: views };
+    });
+    var totalCost = perCreator.reduce(function (a, x) { return a + x.cost; }, 0);
+    var totalViews = perCreator.reduce(function (a, x) { return a + x.views; }, 0);
+    var feePct = num(opts.feePct, 0);
+    var fee = Math.round(totalCost * feePct / 100);
+    var grand = totalCost + fee;
+    var cpm = totalViews > 0 ? grand / totalViews * 1000 : null;
+
+    lines.push("Creator plan for " + (brand.name || "your brand"));
+    if (agency && agency.name) lines.push("Prepared by " + agency.name);
+    lines.push("");
+    lines.push("Goal: " + (opts.goal || "reach local customers with creator-led Reels"));
+    lines.push("");
+    lines.push("Shortlist");
+    perCreator.forEach(function (x, i) {
+      var c = x.creator;
+      lines.push((i + 1) + ". " + c.name + (c.handle ? " (@" + String(c.handle).replace(/^@/, "") + ")" : "") + " - " +
+        fmtCompact(c.followers) + " followers, avg " + fmtCompact(c.avgViews) + " views per Reel" +
+        (c.city ? ", " + c.city : ""));
+      lines.push("   Deliverables: " + [x.reels ? x.reels + " Reel" + (x.reels > 1 ? "s" : "") : "", x.stories ? x.stories + " Stor" + (x.stories > 1 ? "ies" : "y") : ""].filter(Boolean).join(" + ") + " | Cost " + fmtINR(x.cost));
+    });
+    lines.push("");
+    lines.push("Creator cost: " + fmtINR(totalCost));
+    if (fee) lines.push("Agency fee (" + feePct + "%): " + fmtINR(fee));
+    lines.push("Total: " + fmtINR(grand));
+    if (totalViews > 0) {
+      lines.push("");
+      lines.push("Expected views: about " + fmtCompact(totalViews) + " if each Reel performs near the creator's recent average. This is an estimate, not a guarantee.");
+      lines.push("Implied cost per 1,000 views: " + fmtINR(cpm));
+    }
+    lines.push("");
+    lines.push("Next step: confirm creators and dates, then we send briefs and agreements.");
+    return { text: lines.join("\n"), totalCost: totalCost, fee: fee, total: grand, totalViews: totalViews, cpm: cpm, items: perCreator };
+  }
+
+  /* ------------------------------------------------------------ rates and onboarding */
+  function reelCPM(c) {
+    var r = num(c.rateReel), v = num(c.avgViews);
+    return r > 0 && v > 0 ? r / v * 1000 : null;
+  }
+
+  // Compares a creator's cost per 1,000 views against the other onboarded creators in the roster. No outside data.
+  function rateCheck(creator, roster) {
+    var mine = reelCPM(creator);
+    if (mine == null) return { status: "missing", message: "Add average views and Reel rate to check this." };
+    var peers = (roster || []).filter(function (c) { return c.id !== creator.id; }).map(reelCPM).filter(function (x) { return x != null; });
+    if (peers.length < 3) return { status: "few", cpm: mine, peers: peers.length, message: "Cost per 1,000 views is " + fmtINR(mine) + ". Add at least 3 other creators to compare against your roster." };
+    var med = median(peers), ratio = mine / med;
+    var status = ratio > 1.6 ? "high" : ratio < 0.5 ? "low" : "ok";
+    var msg = status === "high" ? "About " + ratio.toFixed(1) + "x your roster median. Brands may push back; check recent views or negotiate."
+      : status === "low" ? "Well below your roster median. You may be under-pricing this creator."
+        : "In line with your roster.";
+    return { status: status, cpm: mine, median: med, ratio: ratio, peers: peers.length, message: msg };
+  }
+
+  function checklistProgress(creator) {
+    var c = creator.checklist || {};
+    var done = CHECKLIST.filter(function (i) { return c[i.key]; }).length;
+    return { done: done, total: CHECKLIST.length, pct: Math.round(done / CHECKLIST.length * 100), missing: CHECKLIST.filter(function (i) { return !c[i.key]; }).map(function (i) { return i.label; }) };
+  }
+
+  function validateCreator(c) {
+    var errs = [];
+    if (!c.name || !String(c.name).trim()) errs.push("Name is required.");
+    if (!c.handle || !String(c.handle).trim()) errs.push("Instagram handle is required.");
+    else if (!/^@?[A-Za-z0-9._]{1,30}$/.test(String(c.handle).trim())) errs.push("Instagram handle can use letters, numbers, dots and underscores only.");
+    if (!(num(c.followers) > 0)) errs.push("Followers must be a number above 0.");
+    if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.email).trim())) errs.push("Email looks invalid.");
+    ["avgViews", "rateReel", "rateStory", "rateStatic"].forEach(function (k) {
+      if (c[k] !== undefined && c[k] !== "" && num(c[k], -1) < 0) errs.push(k + " must be a positive number.");
+    });
+    return errs;
+  }
+
+  function validateBrand(b) {
+    var errs = [];
+    if (!b.name || !String(b.name).trim()) errs.push("Brand name is required.");
+    if (b.contact && b.contact.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(b.contact.email).trim())) errs.push("Contact email looks invalid.");
+    return errs;
+  }
+
+  /* ------------------------------------------------------------ pipeline */
+  function followUpsDue(brands, today) {
+    today = today || todayISO();
+    return (brands || []).filter(function (b) {
+      return b.nextFollowUp && b.nextFollowUp <= today && b.stage !== "won" && b.stage !== "lost";
+    }).sort(function (a, b) { return a.nextFollowUp < b.nextFollowUp ? -1 : 1; });
+  }
+
+  function pipelineStats(brands) {
+    var counts = {};
+    STAGES.forEach(function (s) { counts[s] = 0; });
+    (brands || []).forEach(function (b) { if (counts[b.stage] !== undefined) counts[b.stage]++; });
+    var pitched = counts.pitched + counts.replied + counts.negotiating + counts.won + counts.lost;
+    var replied = counts.replied + counts.negotiating + counts.won;
+    var won = counts.won;
+    return {
+      counts: counts,
+      pitched: pitched,
+      replyRate: pitched ? replied / pitched : null,
+      winRate: pitched ? won / pitched : null
+    };
+  }
+
+  function stageHistoryEntry(type, note, date) { return { date: date || todayISO(), type: type, note: note || "" }; }
+
+  /* ------------------------------------------------------------ case study */
+  function campaignMetrics(c) {
+    var r = c.results || {};
+    var views = num(r.views), reach = num(r.reach);
+    var eng = num(r.likes) + num(r.comments) + num(r.saves) + num(r.shares);
+    var spend = num(c.budget);
+    var out = {
+      views: views, reach: reach, likes: num(r.likes), comments: num(r.comments), saves: num(r.saves), shares: num(r.shares),
+      clicks: num(r.clicks), sales: num(r.sales), engagements: eng,
+      er: views > 0 ? eng / views : null,
+      cpm: views > 0 && spend > 0 ? spend / views * 1000 : null,
+      cpc: num(r.clicks) > 0 && spend > 0 ? spend / num(r.clicks) : null,
+      roas: num(r.sales) > 0 && spend > 0 ? num(r.sales) / spend : null,
+      spend: spend
+    };
+    return out;
+  }
+
+  function caseStudyText(campaign, brand, creators, agency) {
+    var m = campaignMetrics(campaign);
+    var L = [];
+    L.push((agency && agency.name ? agency.name + " | " : "") + "Case study: " + (brand ? brand.name : "Brand") + " - " + (campaign.title || "Creator campaign"));
+    L.push("");
+    L.push("What we did");
+    L.push((creators || []).length + " creator" + ((creators || []).length === 1 ? "" : "s") + ": " + (creators || []).map(function (c) { return c.name; }).join(", ") + ".");
+    if (campaign.start || campaign.end) L.push("Ran " + (campaign.start || "") + (campaign.end ? " to " + campaign.end : "") + ".");
+    L.push("");
+    L.push("Results");
+    if (m.views) L.push("- " + fmtCompact(m.views) + " views" + (m.reach ? ", " + fmtCompact(m.reach) + " accounts reached" : ""));
+    if (m.engagements) L.push("- " + fmtCompact(m.engagements) + " engagements (likes, comments, saves, shares)" + (m.er != null ? ", " + (m.er * 100).toFixed(1) + "% of views" : ""));
+    if (m.clicks) L.push("- " + fmtCompact(m.clicks) + " link clicks" + (m.cpc != null ? " at " + fmtINR(m.cpc) + " per click" : ""));
+    if (m.sales) L.push("- " + fmtINR(m.sales) + " sales attributed" + (m.roas != null ? " (" + m.roas.toFixed(1) + "x of spend)" : ""));
+    if (m.cpm != null) L.push("- " + fmtINR(m.cpm) + " cost per 1,000 views");
+    if (!m.views && !m.engagements && !m.clicks && !m.sales) L.push("- Add results to see them here.");
+    if (campaign.quote) { L.push(""); L.push("In the brand's words: \"" + campaign.quote + "\""); }
+    if (campaign.learnings) { L.push(""); L.push("What worked: " + campaign.learnings); }
+    return L.join("\n");
+  }
+
+  /* ------------------------------------------------------------ CSV */
+  function parseCSV(text) {
+    var rows = [], row = [], field = "", inQ = false, i = 0;
+    text = String(text || "").replace(/^﻿/, "");
+    while (i < text.length) {
+      var ch = text[i];
+      if (inQ) {
+        if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+        else field += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ",") { row.push(field); field = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(field); field = "";
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+      } else field += ch;
+      i++;
+    }
+    if (field !== "" || row.length) { row.push(field); if (row.length > 1 || row[0] !== "") rows.push(row); }
+    if (!rows.length) return [];
+    var head = rows[0].map(function (h) { return lc(h).replace(/\s+/g, "_"); });
+    return rows.slice(1).map(function (r) {
+      var o = {};
+      head.forEach(function (h, idx) { o[h] = (r[idx] || "").trim(); });
+      return o;
+    });
+  }
+
+  function toCSV(rows, cols) {
+    function q(v) { v = v == null ? "" : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+    // Guard against spreadsheet formula injection when exporting user text.
+    function safe(v) { v = v == null ? "" : String(v); return /^[=+\-@]/.test(v) && isNaN(Number(v)) ? "'" + v : v; }
+    return [cols.join(",")].concat(rows.map(function (r) { return cols.map(function (c) { return q(safe(r[c])); }).join(","); })).join("\n");
+  }
+
+  function creatorFromRow(r) {
+    return {
+      id: uid("cr"), name: r.name || "", handle: (r.handle || r.instagram || "").replace(/^@/, ""),
+      niche: splitList(r.niche), city: r.city || "", languages: splitList(r.languages || r.language),
+      followers: num(r.followers), avgViews: num(r.avg_views || r.avgviews), avgEngagements: num(r.avg_engagements),
+      rateReel: num(r.rate_reel || r.reel_rate), rateStory: num(r.rate_story || r.story_rate), rateStatic: num(r.rate_static),
+      email: r.email || "", phone: r.phone || "", status: "onboarded", checklist: {}, notes: r.notes || "", createdAt: todayISO()
+    };
+  }
+
+  function brandFromRow(r) {
+    var sig = {};
+    SIGNALS.forEach(function (s) { var v = lc(r[lc(s.key)] || r[s.key]); sig[s.key] = v === "1" || v === "yes" || v === "true" || v === "y"; });
+    return {
+      id: uid("br"), name: r.name || r.brand || "", handle: (r.handle || r.instagram || "").replace(/^@/, ""),
+      category: lc(r.category) || "other", city: r.city || "", languages: splitList(r.languages),
+      budgetBand: r.budget_band || r.budget || "unknown",
+      contact: { name: r.contact_name || "", email: r.contact_email || "", phone: r.contact_phone || "" },
+      signals: sig, signalDate: r.signal_date || todayISO(), stage: STAGES.indexOf(lc(r.stage)) >= 0 ? lc(r.stage) : "lead",
+      lastTouch: "", nextFollowUp: "", history: [], notes: r.notes || "", createdAt: todayISO()
+    };
+  }
+
+  /* ------------------------------------------------------------ join code (creator -> agency, no server) */
+  function utf8ToB64(s) {
+    if (typeof Buffer !== "undefined") return Buffer.from(s, "utf8").toString("base64");
+    return btoa(unescape(encodeURIComponent(s)));
+  }
+  function b64ToUtf8(b) {
+    if (typeof Buffer !== "undefined") return Buffer.from(b, "base64").toString("utf8");
+    return decodeURIComponent(escape(atob(b)));
+  }
+  function encodeJoin(creator) {
+    var slim = {
+      name: creator.name, handle: creator.handle, niche: creator.niche, city: creator.city, languages: creator.languages,
+      followers: creator.followers, avgViews: creator.avgViews, avgEngagements: creator.avgEngagements,
+      rateReel: creator.rateReel, rateStory: creator.rateStory, rateStatic: creator.rateStatic,
+      email: creator.email, phone: creator.phone, consent: !!creator.consent, notes: creator.notes
+    };
+    return "DD1." + utf8ToB64(JSON.stringify(slim));
+  }
+  function decodeJoin(code) {
+    code = String(code || "").trim();
+    if (code.indexOf("DD1.") !== 0) throw new Error("This does not look like a creator code (it should start with DD1.).");
+    var obj;
+    try { obj = JSON.parse(b64ToUtf8(code.slice(4))); } catch (e) { throw new Error("The creator code is damaged. Ask the creator to copy it again."); }
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("The creator code is damaged. Ask the creator to copy it again.");
+    var c = {
+      id: uid("cr"), name: String(obj.name || "").slice(0, 120), handle: String(obj.handle || "").replace(/^@/, "").slice(0, 40),
+      niche: splitList(obj.niche), city: String(obj.city || "").slice(0, 80), languages: splitList(obj.languages),
+      followers: num(obj.followers), avgViews: num(obj.avgViews), avgEngagements: num(obj.avgEngagements),
+      rateReel: num(obj.rateReel), rateStory: num(obj.rateStory), rateStatic: num(obj.rateStatic),
+      email: String(obj.email || "").slice(0, 120), phone: String(obj.phone || "").slice(0, 30),
+      status: "invited", checklist: { consent: !!obj.consent }, notes: String(obj.notes || "").slice(0, 500), createdAt: todayISO()
+    };
+    var errs = validateCreator(c);
+    if (errs.length) throw new Error(errs.join(" "));
+    return c;
+  }
+
+  return {
+    STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, SIGNALS: SIGNALS, CATEGORY_NICHES: CATEGORY_NICHES, BUDGET_BANDS: BUDGET_BANDS, CHECKLIST: CHECKLIST,
+    num: num, lc: lc, splitList: splitList, median: median, daysBetween: daysBetween, todayISO: todayISO, addDays: addDays,
+    fmtINR: fmtINR, fmtCompact: fmtCompact, uid: uid,
+    signalScore: signalScore, creatorFit: creatorFit, engagementRate: engagementRate, matchCreators: matchCreators, leadPriority: leadPriority,
+    outreachLine: outreachLine, followUpLine: followUpLine, buildPitch: buildPitch,
+    reelCPM: reelCPM, rateCheck: rateCheck, checklistProgress: checklistProgress, validateCreator: validateCreator, validateBrand: validateBrand,
+    followUpsDue: followUpsDue, pipelineStats: pipelineStats, stageHistoryEntry: stageHistoryEntry,
+    campaignMetrics: campaignMetrics, caseStudyText: caseStudyText,
+    parseCSV: parseCSV, toCSV: toCSV, creatorFromRow: creatorFromRow, brandFromRow: brandFromRow,
+    encodeJoin: encodeJoin, decodeJoin: decodeJoin
+  };
+});
