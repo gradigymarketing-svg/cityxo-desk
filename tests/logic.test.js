@@ -175,3 +175,22 @@ test("pitch allows stories only and zero reels", () => {
   assert.match(p.text, /Deliverables: 2 Stories/);
   assert.equal(p.cpm, null);
 });
+
+test("parseCityXO cleans a CITY XO export", () => {
+  const H = ["Submitted (IST)","Full name","Instagram username","WhatsApp number","Email ID","Date of birth","Gender","City","Content category","Languages","Contact consent","CTA / source","Page","Lead ID"].join("\t");
+  const row = (n,h,p,e,dob,city,cat) => ["1 Jan 2026, 1:00 pm IST",n,h,p,e,dob,"Female",city,cat,"Hindi, English","Given","x","/join-us","id"+h].join("\t");
+  const txt = [H,
+    row("riya jain","@riya_j","+911","riya@x.com","1 Jan 2005 (age 21)","JABALPUR","Food"),
+    row("Riya Jain","@Riya_J","+911","riya@x.com","1 Jan 2005 (age 21)","Jabalpur, MP","Food"),
+    row("Teen One","@teen1","+912","t@x.com","1 Jan 2010 (age 16)","Jabalpur","Fashion"),
+    row("Bad Dob","@baddob","+913","b@gamail.com","1 Oct 2026 (age 0)","Delhi","Other"),
+    row("testing","@testing","+914","t@x.com","1 Oct 2026 (age 0)","x","Food")].join("\n");
+  const r = DD.parseCityXO(txt);
+  assert.equal(r.ok, true); assert.equal(r.creators.length, 3); assert.equal(r.tests, 1); assert.equal(r.merged, 1);
+  assert.equal(r.minors, 1); assert.equal(r.badEmail, 1);
+  const riya = r.creators.find(c => c.handle.toLowerCase() === "riya_j");
+  assert.equal(riya.name, "Riya Jain"); assert.equal(riya.city, "Jabalpur"); assert.deepEqual(riya.niche, ["food"]); assert.equal(riya.status, "invited");
+  assert.ok(r.creators.find(c => c.handle === "teen1").notes.includes("MINOR"));
+  assert.deepEqual(r.creators.find(c => c.handle === "baddob").niche, []);
+  assert.equal(DD.parseCityXO("a,b\n1,2").ok, false);
+});
