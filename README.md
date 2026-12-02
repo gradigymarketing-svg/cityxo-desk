@@ -25,6 +25,23 @@ A free, no-install web tool for influencer agencies whose goal is to **land bran
 
 On the Creators page, copy the join link and send it to a creator. They fill the form on their phone and get a short code (`DD1.…`) to send you on WhatsApp or email. Paste the code into dealdesk to add them to your roster. Their details never touch a server.
 
+## Security model (read this)
+
+dealdesk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.
+
+- Data is encrypted with AES-256-GCM. The key comes from your passphrase via PBKDF2-SHA256 (600,000 iterations, random salt). A fresh IV is used on every save. Tampering is detected.
+- The passphrase and key stay in memory only. Locking, reloading or closing the tab discards them. Auto-lock runs after 5 to 60 minutes of inactivity.
+- Backups are encrypted `.ddvault` files that are safe to keep in Drive. Creator join codes are encrypted to your workspace key (ECDH P-256 + AES-GCM), so a code intercepted on WhatsApp is unreadable.
+- A strict Content-Security-Policy blocks outside scripts and all network requests from the page.
+- Never commit real creator data to this repo. Import it in the browser; it is stored encrypted.
+
+Limits, stated plainly:
+- There is no passphrase recovery. Lose it and the data is gone.
+- Anyone who gets your passphrase can open a backup. Use a long passphrase and a password manager.
+- Malware or a keylogger on a team member's device defeats any browser app.
+- Data lives per browser. Sharing happens through encrypted backups and the shared passphrase, not live sync.
+- Per-person accounts, revoking one teammate, MFA and live shared data need a backend (for example Supabase or Firebase with MFA).
+
 ## How the scores work
 
 These are rules of thumb you can inspect in `logic.js`, not predictions.

@@ -147,3 +147,7 @@ pre.copy{white-space:pre-wrap;word-wrap:break-word;background:var(--soft);border
   .print-only{display:block!important}
 }
 .print-only{display:none}
+.lock-btn{display:block;margin-top:8px;width:100%;background:transparent;color:var(--side-ink);border:1px solid #3a5a4e}
+.lock-btn:hover{background:#1c3a30}
+.callout.warn{background:var(--warn-bg,#fff4d6);border:1px solid #e6c46a;border-radius:10px;padding:12px;color:#5a4300}
+.strength{height:6px;border-radius:4px;background:#d9e2de;margin-top:6px;overflow:hidden}
