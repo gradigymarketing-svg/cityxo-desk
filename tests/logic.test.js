@@ -255,3 +255,36 @@ test("database health: issues, completeness, duplicates, merge", () => {
   assert.deepEqual(m.tags, ["a", "b"]); assert.deepEqual(m.pastBrands, ["cafe x"]); assert.ok(m.notes.includes("Merged with @z2")); assert.equal(m.log.length, 1);
   assert.equal(DD.engagementBenchmark(3000) > DD.engagementBenchmark(2000000), true);
 });
+
+test("mergeWorkspaces combines two diverged copies without losing data", () => {
+  const base = () => ({ agency: { name: "A", owner: "", email: "", city: "" }, creators: [], brands: [], campaigns: [] });
+  const mine = base(), theirs = base();
+  mine.creators.push({ id: "c1", name: "Riya", handle: "riya", city: "Jabalpur", followers: 10000, rateReel: 0, phone: "1", niche: ["food"], tags: ["a"], status: "invited", notes: "mine note", log: [{ date: "2026-12-01", note: "called" }], checklist: { pan: true } });
+  theirs.creators.push({ id: "zz9", name: "Riya J", handle: "Riya", city: "Jabalpur", followers: 12000, rateReel: 5000, phone: "", niche: ["food", "travel"], tags: ["b"], status: "onboarded", notes: "their note", log: [{ date: "2026-12-02", note: "sent brief" }], checklist: { gst: true }, lastContact: "2026-12-02" });
+  theirs.creators.push({ id: "c9", name: "New", handle: "newbie", followers: 500 });
+  mine.creators.push({ id: "c5", name: "Only mine", handle: "onlymine" });
+  mine.brands.push({ id: "b1", name: "Cafe X", city: "Jabalpur", stage: "lead", signals: { newLaunch: true }, contact: {}, history: [] });
+  theirs.brands.push({ id: "bx", name: "cafe x", city: "jabalpur", stage: "pitched", signals: { runningAds: true }, contact: { email: "e@x.com" }, history: [{ date: "2026-12-02", type: "note", note: "pinged" }] });
+  theirs.campaigns.push({ id: "k1", brandId: "bx", title: "Launch", creatorIds: ["zz9", "c9"], results: { views: 1000 } });
+  const first = DD.mergeWorkspaces(mine, theirs);
+  const m = first.merged;
+  assert.equal(m.creators.length, 3); assert.equal(first.stats.addedCreators, 1); assert.equal(first.stats.combined >= 1, true);
+  const riya = m.creators.find(c => c.id === "c1");
+  assert.equal(riya.rateReel, 5000);                    // blank filled from theirs
+  assert.equal(riya.phone, "1");                         // kept mine
+  assert.equal(riya.status, "onboarded");                // progress wins
+  assert.deepEqual(riya.niche.sort(), ["food", "travel"]); assert.deepEqual(riya.tags.sort(), ["a", "b"]);
+  assert.equal(riya.log.length, 2); assert.ok(riya.notes.includes("mine note") && riya.notes.includes("their note"));
+  assert.deepEqual(Object.keys(riya.checklist).sort(), ["gst", "pan"]); assert.equal(riya.lastContact, "2026-12-02");
+  assert.equal(first.conflicts.length >= 2, true);       // followers differ, brand stage differs
+  assert.equal(riya.followers, 10000);                   // conflict defaults to mine
+  const bkey = first.conflicts.find(c => c.field === "stage").key, fkey = first.conflicts.find(c => c.field === "followers").key;
+  const second = DD.mergeWorkspaces(mine, theirs, { [bkey]: "theirs", [fkey]: "theirs" }).merged;
+  assert.equal(second.creators.find(c => c.id === "c1").followers, 12000); assert.equal(second.brands[0].stage, "pitched");
+  assert.equal(m.brands.length, 1); assert.equal(m.brands[0].contact.email, "e@x.com"); assert.equal(m.brands[0].signals.runningAds, true); assert.equal(m.brands[0].signals.newLaunch, true);
+  assert.equal(m.campaigns.length, 1); assert.equal(m.campaigns[0].brandId, "b1"); assert.deepEqual(m.campaigns[0].creatorIds, ["c1", "c9"]);
+  // merging the same copy twice changes nothing
+  const again = DD.mergeWorkspaces(m, theirs).merged; assert.equal(again.creators.length, 3); assert.equal(again.campaigns.length, 1);
+  // inputs untouched
+  assert.equal(mine.creators.length, 2);
+});
