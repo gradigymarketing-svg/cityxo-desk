@@ -77,7 +77,7 @@
 
   /* ---------------------------------------------------------------- state */
   var memoryOnly = false;
-  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], proposals: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
+  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], proposals: [], events: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
   function migrateBrand(x) {
       x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
       x.contacts = Array.isArray(x.contacts) ? x.contacts : []; x.touches = Array.isArray(x.touches) ? x.touches : []; x.onboarding = x.onboarding && typeof x.onboarding === "object" ? x.onboarding : {}; x.brief = x.brief && typeof x.brief === "object" ? x.brief : {}; x.trigger = x.trigger || ""; x.doNotContact = !!x.doNotContact;
@@ -107,6 +107,8 @@
     b.brands = Array.isArray(o.brands) ? o.brands : [];
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
     b.proposals = Array.isArray(o.proposals) ? o.proposals : [];
+    b.events = (Array.isArray(o.events) ? o.events : []).filter(function (e) { return e && typeof e === "object"; });
+    b.events.forEach(function (e) { e.id = e.id || D.uid("ev"); e.title = String(e.title || ""); e.type = D.EVENT_TYPES.some(function (t) { return t[0] === e.type; }) ? e.type : "other"; e.date = e.date || ""; e.endDate = e.endDate || ""; e.time = e.time || ""; e.endTime = e.endTime || ""; e.creatorIds = Array.isArray(e.creatorIds) ? e.creatorIds : []; e.campaignId = e.campaignId || ""; e.location = e.location || ""; e.notes = e.notes || ""; e.status = ["planned", "done", "cancelled"].indexOf(e.status) >= 0 ? e.status : "planned"; e.reminderDone = !!e.reminderDone; });
     b.brands.forEach(migrateBrand);
     b.proposals.forEach(migrateProposal);
     b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; x.tags = x.tags || []; x.pastBrands = x.pastBrands || []; x.vet = x.vet || ""; x.availability = x.availability || ""; x.lastContact = x.lastContact || ""; x.log = x.log || []; });
@@ -213,10 +215,11 @@
   /* ---------------------------------------------------------------- routing */
   var NAV = [
     ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["brands", "Brand Database", "▦"], ["pitch", "Pitch Match", "✦"], ["proposals", "Proposals", "✎"],
-    ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
+    ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["calendar", "Calendar", "◷"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
   ];
   var qrCurrent = null, lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
-  var ui = { brands: { q: "", cat: "", city: "", stage: "", issue: "", n: 100 }, admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
+  var ui = { brands: { q: "", cat: "", city: "", stage: "", issue: "", n: 100 }, admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit(), cal: calInit() };
+  function calInit() { var t = today(); return { y: parseInt(t.slice(0, 4), 10), m: parseInt(t.slice(5, 7), 10) - 1, view: window.innerWidth < 700 ? "agenda" : "month", kinds: D.CAL_KINDS.map(function (k) { return k[0]; }), campaignId: "", cache: {} }; }
   function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
   function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
 
@@ -243,7 +246,7 @@
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, proposals: viewProposals, proposal: viewProposal, statsfill: viewStatsFill, brand: viewBrand, data: viewData, admin: viewAdmin };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, calendar: viewCalendar, proposals: viewProposals, proposal: viewProposal, statsfill: viewStatsFill, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
     var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "CityXO Desk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · CityXO Desk") + "</div>$2");
@@ -727,6 +730,74 @@
     return h;
   }
   var campaignCurrent = null;
+
+  /* ---------------------------------------------------------------- calendar */
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  function calData() { return { creators: S.creators, brands: S.brands, campaigns: S.campaigns, events: S.events || [] }; }
+  function calOpts(extra) { var c = ui.cal, o = { today: today(), kinds: c.kinds, campaignId: c.campaignId || "" }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); return o; }
+  function fmtDay(iso) { var d = new Date(iso + "T00:00:00Z"); return DOW[(d.getUTCDay() + 6) % 7] + ", " + fmtDate(iso); }
+  function calChip(i) {
+    var pre = i.kind === "event" && i.etype === "live" ? "LIVE " : i.kind === "festival" ? "* " : "";
+    return '<button type="button" class="cal-chip k-' + i.kind + (i.kind === "event" ? " t-" + i.etype : "") + (i.done ? " done" : "") + (i.level === "bad" ? " late" : "") + '" data-act="cal-open" data-key="' + esc(i.key) + '" title="' + esc(i.label + (i.sub ? " - " + i.sub : "")) + '">' + (i.time ? esc(i.time) + " " : "") + pre + esc(i.label) + "</button>";
+  }
+  function viewCalendar() {
+    var c = ui.cal, t = today(), inAgenda = c.view === "agenda";
+    var grid = D.monthGrid(c.y, c.m), from = inAgenda ? t : grid[0][0].date, to = inAgenda ? D.addDays(t, 60) : grid[grid.length - 1][6].date;
+    var items = D.calendarItems(calData(), from, to, calOpts()); c.cache = {}; items.forEach(function (i) { c.cache[i.key] = i; });
+    var soon = D.calendarItems(calData(), t, D.addDays(t, 90), calOpts({ kinds: ["event", "visit"], campaignId: "" }));
+    var clashes = D.calendarClashes(soon, S.creators), hints = D.calendarHints(S.events || [], t), all = clashes.concat(hints);
+    var h = '<div class="page-head"><div><h1>Calendar</h1><p>Events, lives, visits, deadlines and payments in one place. Dates from your campaigns appear on their own; add anything else yourself.</p></div><div class="row no-print"><button class="btn" data-act="cal-ics">Export to calendar (.ics)</button><button class="btn primary" data-act="cal-add">Add event</button></div></div>';
+    h += '<div class="card no-print" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">' +
+      '<div class="row" style="gap:6px">' + (inAgenda ? '<b>Next 60 days</b>' : '<button class="btn sm" data-act="cal-prev" aria-label="Previous month">&lsaquo;</button><b style="min-width:140px;text-align:center">' + MONTHS[c.m] + " " + c.y + '</b><button class="btn sm" data-act="cal-next" aria-label="Next month">&rsaquo;</button><button class="btn sm" data-act="cal-today">Today</button>') + "</div>" +
+      '<div class="row" style="gap:6px"><select data-change="cal-camp" aria-label="Filter by campaign"><option value="">All campaigns</option>' + S.campaigns.map(function (cp) { return '<option value="' + esc(cp.id) + '"' + (c.campaignId === cp.id ? " selected" : "") + ">" + esc(cp.title || "Campaign") + "</option>"; }).join("") + '</select><button class="btn sm' + (inAgenda ? "" : " primary") + '" data-act="cal-view" data-v="month">Month</button><button class="btn sm' + (inAgenda ? " primary" : "") + '" data-act="cal-view" data-v="agenda">Agenda</button></div></div>' +
+      '<div class="cal-legend">' + D.CAL_KINDS.map(function (k) { return '<label class="check"><input type="checkbox" data-change="cal-kind" data-kind="' + k[0] + '"' + (c.kinds.indexOf(k[0]) >= 0 ? " checked" : "") + '><span class="cal-sw k-' + k[0] + '"></span> ' + k[1] + "</label>"; }).join("") + "</div></div>";
+    if (all.length) h += '<div class="notice no-print"><b>Needs a look</b><ul>' + all.slice(0, 8).map(function (i) { return "<li>" + esc(i.text) + (i.eid ? ' <button class="btn sm" data-act="cal-open" data-key="event:' + esc(i.eid) + '">Open</button>' : "") + "</li>"; }).join("") + (all.length > 8 ? "<li>And " + (all.length - 8) + " more.</li>" : "") + "</ul></div>";
+    if (inAgenda) {
+      if (!items.length) return h + '<div class="empty"><h3>Nothing in the next 60 days</h3><p>Add an event or a live, or turn on more categories above.</p></div>';
+      var last = "";
+      h += '<div class="card">' + items.map(function (i) {
+        var head = i.date !== last ? '<h3 style="margin:14px 0 4px">' + esc(fmtDay(i.date)) + (i.date === t ? ' <span class="badge b-ok">Today</span>' : "") + "</h3>" : ""; last = i.date;
+        return head + '<div class="cal-row">' + calChip(i) + (i.sub ? '<span class="small muted">' + esc(i.sub) + "</span>" : "") + "</div>";
+      }).join("") + "</div>";
+      return h;
+    }
+    h += '<div class="cal-grid">' + DOW.map(function (d) { return '<div class="cal-dow">' + d + "</div>"; }).join("") + grid.map(function (row) {
+      return row.map(function (cell) {
+        var its = D.itemsOn(items, cell.date), shown = its.slice(0, 3);
+        return '<div class="cal-cell' + (cell.inMonth ? "" : " out") + (cell.date === t ? " today" : "") + '"><button type="button" class="cal-num" data-act="cal-day" data-date="' + cell.date + '" aria-label="' + esc(fmtDay(cell.date)) + '">' + parseInt(cell.date.slice(8), 10) + "</button>" + shown.map(calChip).join("") + (its.length > 3 ? '<button type="button" class="cal-more" data-act="cal-day" data-date="' + cell.date + '">+' + (its.length - 3) + " more</button>" : "") + "</div>";
+      }).join("");
+    }).join("") + "</div>";
+    if (!(S.events || []).length && !items.some(function (i) { return i.kind !== "festival"; })) h += '<p class="hint" style="margin-top:10px">Nothing planned yet. Add an event or a live, or set visit and deadline dates inside a campaign and they will show up here.</p>';
+    return h;
+  }
+  function eventForm(e, date) {
+    var isNew = !e; e = e || { id: "", title: "", type: "event", date: date || today(), endDate: "", time: "", endTime: "", creatorIds: [], campaignId: "", location: "", notes: "", status: "planned", reminderDone: false };
+    function f(id, name, label, type, val, extra) { return '<div class="field"><label class="f" for="' + id + '">' + label + '</label><input type="' + type + '" id="' + id + '" name="' + name + '" value="' + esc(val || "") + '"' + (extra || "") + "></div>"; }
+    return '<h2>' + (isNew ? "Add event" : "Edit event") + '</h2><form id="ev-form" data-id="' + esc(e.id) + '" novalidate><div id="form-errs"></div><div class="fgrid">' +
+      f("ev-title", "title", "Title *", "text", e.title, ' placeholder="Live tasting with the chef"') +
+      '<div class="field"><label class="f" for="ev-type">Type</label><select id="ev-type" name="type">' + D.EVENT_TYPES.map(function (o) { return '<option value="' + o[0] + '"' + (e.type === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></div>" +
+      f("ev-date", "date", "Date *", "date", e.date) + f("ev-end", "endDate", "Last day (for multi-day)", "date", e.endDate) + f("ev-time", "time", "Start time", "time", e.time) + f("ev-etime", "endTime", "End time", "time", e.endTime) + "</div>" +
+      '<div class="fgrid"><div class="field"><label class="f" for="ev-camp">Campaign (optional)</label><select id="ev-camp" name="campaignId"><option value="">None</option>' + S.campaigns.map(function (cp) { return '<option value="' + esc(cp.id) + '"' + (e.campaignId === cp.id ? " selected" : "") + ">" + esc(cp.title || "Campaign") + "</option>"; }).join("") + "</select></div>" + f("ev-loc", "location", "Where", "text", e.location, ' placeholder="Venue, or Instagram"') + "</div>" +
+      '<div class="field"><label class="f">Creators</label><div class="checks" style="max-height:150px;overflow:auto">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="evc_' + esc(c.id) + '"' + (e.creatorIds.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + "</div></div>" +
+      '<div class="field"><label class="f" for="ev-notes">Notes</label><textarea id="ev-notes" name="notes">' + esc(e.notes) + "</textarea></div>" +
+      '<div class="fgrid"><div class="field"><label class="f" for="ev-status">Status</label><select id="ev-status" name="status">' + [["planned", "Planned"], ["done", "Done"], ["cancelled", "Cancelled"]].map(function (o) { return '<option value="' + o[0] + '"' + (e.status === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></div><div class="field"><label class="check" style="margin-top:24px"><input type="checkbox" name="reminderDone"' + (e.reminderDone ? " checked" : "") + '> Reminder post shared (for lives)</label></div></div>' +
+      '<p class="hint">For a live, Instagram lets you schedule it up to 90 days ahead and sends followers reminders 24 hours and 15 minutes before.</p>' +
+      '<div class="foot">' + (isNew ? "" : '<button type="button" class="btn danger" data-act="ev-del" data-id="' + esc(e.id) + '">Delete</button>') + '<button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>';
+  }
+  function saveEvent(f) {
+    var fd = new FormData(f), id = f.getAttribute("data-id"), o = { title: String(fd.get("title") || "").trim(), type: fd.get("type"), date: fd.get("date") || "", endDate: fd.get("endDate") || "", time: fd.get("time") || "", endTime: fd.get("endTime") || "", campaignId: fd.get("campaignId") || "", location: String(fd.get("location") || "").trim(), notes: String(fd.get("notes") || "").trim(), status: fd.get("status"), reminderDone: fd.get("reminderDone") === "on" };
+    o.creatorIds = S.creators.filter(function (c) { return fd.get("evc_" + c.id) === "on"; }).map(function (c) { return c.id; });
+    var errs = D.validateEvent(o); if (errs.length) return showErrs(errs);
+    S.events = S.events || []; var ex = id ? byId(S.events, id) : null;
+    if (ex) Object.assign(ex, o); else S.events.push(Object.assign({ id: D.uid("ev") }, o));
+    ui.cal.y = parseInt(o.date.slice(0, 4), 10); ui.cal.m = parseInt(o.date.slice(5, 7), 10) - 1;
+    logEvent("edit", (ex ? "Edited" : "Added") + " calendar event " + o.title); save(); closeModal(); render(); toast("Event saved");
+  }
+  function calItemModal(it) {
+    var cp = it.cid ? byId(S.campaigns, it.cid) : null;
+    openModal("<h2>" + esc(it.label) + "</h2><p><b>" + esc(fmtDate(it.date)) + (it.endDate ? " to " + esc(fmtDate(it.endDate)) : "") + "</b>" + (it.time ? " at " + esc(it.time) : "") + "</p>" + (it.sub ? "<p>" + esc(it.sub) + "</p>" : "") + (it.done ? '<p><span class="badge b-ok">Done</span></p>' : it.level === "bad" ? '<p><span class="badge b-bad">Overdue</span></p>' : "") +
+      '<div class="foot"><button class="btn" data-act="close">Close</button>' + (cp ? '<a class="btn primary" href="#/campaign/' + esc(cp.id) + '">Open campaign</a>' : "") + "</div>");
+  }
 
   /* ---------------------------------------------------------------- proposals */
   var PP_SECTIONS = [["summary", "Decision summary"], ["audience", "Brand and audience"], ["proof", "Campaign proof"], ["network", "Creator network"], ["shortlist", "Proposed shortlist"], ["deliverables", "Deliverables"], ["timeline", "Timeline"], ["commercials", "Commercials"], ["ratecard", "Rate card by tier"], ["measurement", "Measurement"], ["terms", "Rights and terms"], ["risk", "Risk and backups"], ["next", "Next step"]];
@@ -1472,6 +1543,22 @@
       case "followup": if (b) followUpModal(b); break;
       case "log": if (b) logModal(b); break;
       case "campaign-from": location.hash = "#/campaign/new?b=" + encodeURIComponent(id); break;
+      case "cal-prev": ui.cal.m--; if (ui.cal.m < 0) { ui.cal.m = 11; ui.cal.y--; } render(); break;
+      case "cal-next": ui.cal.m++; if (ui.cal.m > 11) { ui.cal.m = 0; ui.cal.y++; } render(); break;
+      case "cal-today": { var tn = today(); ui.cal.y = parseInt(tn.slice(0, 4), 10); ui.cal.m = parseInt(tn.slice(5, 7), 10) - 1; render(); break; }
+      case "cal-view": ui.cal.view = t.getAttribute("data-v") === "agenda" ? "agenda" : "month"; render(); break;
+      case "cal-add": openModal(eventForm(null, t.getAttribute("data-date") || ""), true); break;
+      case "cal-day": {
+        var dd = t.getAttribute("data-date"), dits = D.itemsOn(Object.keys(ui.cal.cache).map(function (k) { return ui.cal.cache[k]; }), dd);
+        openModal("<h2>" + esc(fmtDay(dd)) + "</h2>" + (dits.length ? dits.map(function (i) { return '<div class="cal-row">' + calChip(i) + (i.sub ? '<span class="small muted">' + esc(i.sub) + "</span>" : "") + "</div>"; }).join("") : '<p class="muted">Nothing on this day.</p>') + '<div class="foot"><button class="btn" data-act="close">Close</button><button class="btn primary" data-act="cal-add" data-date="' + dd + '">Add event on this day</button></div>'); break;
+      }
+      case "cal-open": { var ck = t.getAttribute("data-key"), cit = ui.cal.cache[ck], evid = ck.indexOf("event:") === 0 ? ck.slice(6) : "", evx = evid ? byId(S.events || [], evid) : null; if (evx) openModal(eventForm(evx), true); else if (cit) calItemModal(cit); break; }
+      case "ev-del": confirmBox("Delete this event?", "Delete", function () { S.events = (S.events || []).filter(function (x) { return x.id !== id; }); save(); render(); toast("Event deleted"); }, true); break;
+      case "cal-ics": {
+        var tt = today(), its = D.calendarItems(calData(), D.addDays(tt, -30), D.addDays(tt, 365), calOpts()).filter(function (i) { return !i.cancelled; });
+        if (!its.length) { toast("Nothing to export in this range", true); break; }
+        download("cityxo-desk-calendar.ics", D.toICS(its), "text/calendar"); toast("Exported " + its.length + " items. Open the file to add them to Google, Apple or Outlook calendar."); break;
+      }
       case "campaign-new": location.hash = "#/campaign/new"; break;
       case "proposal-new": location.hash = "#/proposal/new"; break;
       case "proposal-del": confirmBox("Delete this proposal?", "Delete", function () { S.proposals = S.proposals.filter(function (x) { return x.id !== id; }); save(); location.hash = "#/proposals"; toast("Proposal deleted"); }); break;
@@ -1498,7 +1585,7 @@
       }
       case "pp-sc-add": { readProposal(); if (proposalCurrent.scenarios.length < 3) { proposalCurrent.scenarios.push(scenarioDraft(["Lean", "Standard", "Amplified"][proposalCurrent.scenarios.length] || "Scenario")); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); } else toast("Three scenarios is the most a brand can compare.", true); break; }
       case "pp-sc-del": { readProposal(); proposalCurrent.scenarios = proposalCurrent.scenarios.filter(function (x) { return x.id !== id; }); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); break; }
-      case "campaign-del": confirmBox("Delete this campaign?", "Delete", function () { S.campaigns = S.campaigns.filter(function (c) { return c.id !== id; }); save(); location.hash = "#/campaigns"; toast("Campaign deleted"); }, true); break;
+      case "campaign-del": confirmBox("Delete this campaign?", "Delete", function () { S.campaigns = S.campaigns.filter(function (c) { return c.id !== id; }); (S.events || []).forEach(function (ev) { if (ev.campaignId === id) ev.campaignId = ""; }); save(); location.hash = "#/campaigns"; toast("Campaign deleted"); }, true); break;
       case "cp-brief": { var cpb = readCampaign(), crb = byId(S.creators, id); if (crb) copyText(D.campaignBrief({ campaign: cpb, brand: byId(S.brands, cpb.brandId), creator: crb, deal: cpb.deals[id] || {}, agency: S.agency }), "Brief copied for " + crb.name); break; }
       case "cp-copy": copyText($("#cp-text").textContent, "Case study copied"); break;
       case "print": window.print(); break;
@@ -1563,6 +1650,8 @@
   document.addEventListener("change", function (e) {
     var t = e.target, ch = t.getAttribute && t.getAttribute("data-change");
     if (!S) return;
+    if (ch === "cal-kind") { var kk = t.getAttribute("data-kind"), ix = ui.cal.kinds.indexOf(kk); if (t.checked && ix < 0) ui.cal.kinds.push(kk); if (!t.checked && ix >= 0) ui.cal.kinds.splice(ix, 1); render(); return; }
+    if (ch === "cal-camp") { ui.cal.campaignId = t.value; render(); return; }
     if (ch === "ad-f") { ui.admin.type = t.value; ui.admin.n = 50; var ar = $("#ad-rows"); if (ar) ar.innerHTML = adminRows(); return; }
     if (ch === "img-pick") {
       var file = t.files && t.files[0], kind = t.getAttribute("data-kind"); if (!file) return;
@@ -1620,6 +1709,7 @@
     if (f.id === "join-form") { handleJoinSubmit(f); return; }
     if (!S) return;
     if (f.id === "change-pass-form") { handleChangePass(f); return; }
+    if (f.id === "ev-form") { saveEvent(f); return; }
     if (f.id === "sf-form") {
       var fd = new FormData(f), n = 0;
       S.creators.forEach(function (c) {

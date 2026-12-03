@@ -784,6 +784,134 @@
     if (ag.name) L.push("Thanks, " + ag.name);
     return L.join("\n");
   }
+
+  /* Calendar: custom events and lives, plus dates taken from campaigns and deals. */
+  var EVENT_TYPES = [["live", "Live"], ["event", "Event"], ["shoot", "Shoot"], ["meeting", "Meeting"], ["other", "Other"]];
+  var CAL_KINDS = [["event", "Events and lives"], ["visit", "Visits"], ["deadline", "Deadlines"], ["pay", "Payments"], ["campaign", "Campaign dates"], ["festival", "Festivals"]];
+  /* Fixed dates are certain. Lunar ones (lunar: true) shift with the moon, and sources differ by a day, so the app tells you to check. */
+  var FESTIVALS = [
+    { d: "2026-12-25", n: "Christmas" }, { d: "2026-12-31", n: "New Year's Eve" }, { d: "2027-01-01", n: "New Year's Day" },
+    { d: "2027-01-13", n: "Lohri", lunar: true }, { d: "2027-01-14", n: "Makar Sankranti", lunar: true }, { d: "2027-01-26", n: "Republic Day" },
+    { d: "2027-02-14", n: "Valentine's Day" }, { d: "2027-03-08", n: "Women's Day" }, { d: "2027-03-10", n: "Eid-ul-Fitr", lunar: true },
+    { d: "2027-03-22", n: "Holi", lunar: true }, { d: "2027-08-15", n: "Independence Day" }, { d: "2027-09-04", n: "Ganesh Chaturthi", lunar: true },
+    { d: "2027-09-12", n: "Onam", lunar: true }, { d: "2027-09-30", n: "Sharad Navratri begins (30 Sep or 1 Oct)", lunar: true }, { d: "2027-10-09", n: "Dussehra", lunar: true },
+    { d: "2027-10-18", n: "Karva Chauth", lunar: true }, { d: "2027-10-29", n: "Diwali", lunar: true }, { d: "2027-12-25", n: "Christmas" }
+  ];
+  /* "7:30 pm", "7pm", "19:30" -> "19:30". Anything else -> "". */
+  function parseTime(str) {
+    var m = /^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*$/i.exec(String(str || ""));
+    if (!m) return "";
+    var h = parseInt(m[1], 10), mi = m[2] ? parseInt(m[2], 10) : 0, ap = m[3] ? m[3].charAt(0).toLowerCase() : "";
+    if (mi > 59) return "";
+    if (ap) { if (h < 1 || h > 12) return ""; if (ap === "p" && h < 12) h += 12; if (ap === "a" && h === 12) h = 0; } else if (h > 23) return "";
+    return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+  }
+  function timeMinutes(t) { var m = /^(\d{2}):(\d{2})$/.exec(t || ""); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; }
+  function validateEvent(e) {
+    var errs = [];
+    if (!String(e.title || "").trim()) errs.push("Give the event a title.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || "")) errs.push("Pick a date.");
+    if (e.endDate && (!/^\d{4}-\d{2}-\d{2}$/.test(e.endDate) || e.endDate < e.date)) errs.push("The end date cannot be before the start date.");
+    if (e.time && !parseTime(e.time)) errs.push("Start time should look like 19:30.");
+    if (e.endTime && !parseTime(e.endTime)) errs.push("End time should look like 21:00.");
+    if (e.time && e.endTime && (!e.endDate || e.endDate === e.date) && timeMinutes(parseTime(e.endTime)) <= timeMinutes(parseTime(e.time))) errs.push("The end time must be after the start time.");
+    return errs;
+  }
+  function monthGrid(year, month0) {
+    var first = new Date(Date.UTC(year, month0, 1)), dim = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+    var dow = (first.getUTCDay() + 6) % 7, start = addDays(first.toISOString().slice(0, 10), -dow), rows = Math.ceil((dow + dim) / 7), out = [];
+    for (var r = 0; r < rows; r++) { var row = []; for (var c = 0; c < 7; c++) { var d = addDays(start, r * 7 + c); row.push({ date: d, inMonth: new Date(d + "T00:00:00Z").getUTCMonth() === month0 }); } out.push(row); }
+    return out;
+  }
+  function calendarItems(data, from, to, opts) {
+    opts = opts || {};
+    var today = opts.today || todayISO(), kinds = opts.kinds || CAL_KINDS.map(function (k) { return k[0]; }), want = function (k) { return kinds.indexOf(k) >= 0; };
+    var cr = {}, br = {}, cps = {}; (data.creators || []).forEach(function (c) { cr[c.id] = c; }); (data.brands || []).forEach(function (b) { br[b.id] = b; }); (data.campaigns || []).forEach(function (c) { cps[c.id] = c; });
+    var typeLabel = {}; EVENT_TYPES.forEach(function (t) { typeLabel[t[0]] = t[1]; });
+    var out = [];
+    function add(it) {
+      var end = it.endDate || it.date; if (!it.date || it.date > to || end < from) return;
+      if (opts.campaignId && it.cid !== opts.campaignId) return;
+      it.crids = it.crids || []; if (!it.done && end < today && (it.kind === "deadline" || it.kind === "pay" || it.kind === "visit")) it.level = it.level || "bad";
+      out.push(it);
+    }
+    (data.events || []).forEach(function (e) {
+      if (!want("event")) return;
+      var names = (e.creatorIds || []).map(function (id) { return cr[id] ? cr[id].name : ""; }).filter(Boolean);
+      var cp = cps[e.campaignId];
+      add({ key: "event:" + e.id, kind: "event", etype: e.type || "other", date: e.date, endDate: e.endDate && e.endDate > e.date ? e.endDate : "", time: parseTime(e.time), endTime: parseTime(e.endTime), label: e.title, sub: [typeLabel[e.type] || "Event", e.location, names.join(", "), cp ? cp.title : ""].filter(Boolean).join(" · "), cid: cp ? cp.id : "", eid: e.id, crids: (e.creatorIds || []).filter(function (id) { return cr[id]; }), done: e.status === "done" || e.status === "cancelled", cancelled: e.status === "cancelled" });
+    });
+    (data.campaigns || []).forEach(function (cp) {
+      var b = br[cp.brandId], who = (b ? b.name + ": " : "") + cp.title;
+      if (want("campaign")) {
+        add({ key: "cstart:" + cp.id, kind: "campaign", date: cp.start, label: "Starts: " + who, sub: "Campaign start", cid: cp.id });
+        add({ key: "cend:" + cp.id, kind: "campaign", date: cp.end, label: "Ends: " + who, sub: "Campaign end", cid: cp.id });
+        add({ key: "copen:" + cp.id, kind: "campaign", date: cp.openingDate, label: "Opening or event: " + who, sub: (campaignType(cp.type) || {}).label || "Campaign", cid: cp.id });
+      }
+      (cp.creatorIds || []).forEach(function (id) {
+        var x = (cp.deals || {})[id] || {}, c = cr[id]; if (!c) return;
+        var stg = dealStage(x), nm = c.name, sub = who;
+        if (want("visit") && x.visitDate) add({ key: "visit:" + cp.id + ":" + id, kind: "visit", date: x.visitDate, time: parseTime(x.visitTime), label: "Visit: " + nm, sub: sub + (x.visitStatus ? " · " + x.visitStatus : ""), cid: cp.id, crids: [id], done: x.visitStatus === "attended" || x.visitStatus === "noshow", level: x.visitStatus === "noshow" ? "bad" : "" });
+        if (want("deadline") && x.draftDue) add({ key: "draft:" + cp.id + ":" + id, kind: "deadline", date: x.draftDue, label: "Draft due: " + nm, sub: sub, cid: cp.id, crids: [], done: stg === "draft" || stg === "approved" || stg === "posted" });
+        if (want("deadline") && x.postDue) add({ key: "post:" + cp.id + ":" + id, kind: "deadline", date: x.postDue, label: "Post due: " + nm, sub: sub, cid: cp.id, crids: [], done: stg === "posted" });
+        if (want("deadline") && x.usageEnd && x.usage && x.usage !== "none" && x.usage !== "organic") add({ key: "rights:" + cp.id + ":" + id, kind: "deadline", date: x.usageEnd, label: "Rights end: " + nm, sub: sub, cid: cp.id, crids: [], done: false });
+        if (want("pay") && x.payDue && num(x.fee) > 0) add({ key: "pay:" + cp.id + ":" + id, kind: "pay", date: x.payDue, label: "Pay by: " + nm, sub: sub + " · INR " + num(x.fee), cid: cp.id, crids: [], done: !!x.balancePaid });
+      });
+    });
+    if (want("festival") && !opts.campaignId) FESTIVALS.forEach(function (f) { add({ key: "fest:" + f.d + ":" + f.n, kind: "festival", date: f.d, label: f.n, sub: f.lunar ? "Date can move with the moon. Check before you book." : "", cid: "", done: false }); });
+    out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || "") < (b.time || "") ? -1 : (a.time || "") > (b.time || "") ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.label < b.label ? -1 : 1; });
+    return out;
+  }
+  function itemsOn(items, iso) { return items.filter(function (i) { return i.date <= iso && (i.endDate || i.date) >= iso; }); }
+  /* A creator booked twice on the same day (visits, events, lives), unless both have times at least 2 hours apart. */
+  function calendarClashes(items, creators) {
+    var name = {}; (creators || []).forEach(function (c) { name[c.id] = c.name; });
+    var by = {}, out = [];
+    items.forEach(function (i) { if ((i.kind !== "visit" && i.kind !== "event") || i.done) return; (i.crids || []).forEach(function (id) { var d = i.date; for (var n = 0; n < 31; n++) { var day = addDays(d, n); if (day > (i.endDate || i.date)) break; (by[id + "|" + day] = by[id + "|" + day] || []).push(i); } }); });
+    Object.keys(by).forEach(function (k) {
+      var list = by[k]; if (list.length < 2) return;
+      for (var a = 0; a < list.length; a++) for (var b = a + 1; b < list.length; b++) {
+        var ta = timeMinutes(list[a].time), tb = timeMinutes(list[b].time);
+        if (ta != null && tb != null && Math.abs(ta - tb) >= 120) continue;
+        var id = k.split("|")[0], day = k.split("|")[1];
+        out.push({ date: day, crid: id, level: "warn", text: (name[id] || "A creator") + " is booked twice on " + day + ": " + list[a].label + " and " + list[b].label + "." });
+      }
+    });
+    return out.sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+  }
+  function calendarHints(events, today) {
+    today = today || todayISO(); var out = [];
+    (events || []).forEach(function (e) {
+      if (e.status === "done" || e.status === "cancelled" || !e.date) return;
+      var days = daysBetween(today, e.date);
+      if (days < 0) { out.push({ eid: e.id, level: "warn", text: e.title + " was on " + e.date + ". Mark it done or cancelled." }); return; }
+      if (e.type === "live" && days <= 7 && !e.reminderDone) out.push({ eid: e.id, level: "warn", text: "Live \"" + e.title + "\" is " + (days === 0 ? "today" : "in " + days + " day" + (days === 1 ? "" : "s")) + ". Share a reminder post so followers can opt in; Instagram sends reminders 24 hours and 15 minutes before." });
+      if (e.type === "live" && days > 90) out.push({ eid: e.id, level: "ok", text: "Live \"" + e.title + "\" is more than 90 days away. Instagram schedules a live up to 90 days ahead, so set it up from " + addDays(e.date, -90) + "." });
+      if (e.type === "event" && days <= 3 && !(e.creatorIds || []).length) out.push({ eid: e.id, level: "warn", text: "Event \"" + e.title + "\" is in " + days + " day" + (days === 1 ? "" : "s") + " and no creators are added." });
+    });
+    return out;
+  }
+  function icsText(s) { return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/;/g, "\;").replace(/,/g, "\\,"); }
+  function icsFold(line) { var out = []; while (line.length > 60) { out.push(line.slice(0, 60)); line = " " + line.slice(60); } out.push(line); return out.join("\r\n"); }
+  function icsDate(iso) { return iso.replace(/-/g, ""); }
+  function toICS(items, stamp) {
+    stamp = stamp || new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+    var L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CityXO Desk//Calendar//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:CityXO Desk"];
+    items.forEach(function (i) {
+      L.push("BEGIN:VEVENT", "UID:" + String(i.key).replace(/[^A-Za-z0-9:_.-]/g, "-") + "@cityxo-desk", "DTSTAMP:" + stamp);
+      var t = i.time, endDay = i.endDate || i.date;
+      if (t) {
+        var start = timeMinutes(t), em = i.endTime ? timeMinutes(i.endTime) : null, endM = em != null ? em : Math.min(start + 60, 24 * 60 - 1), hh = function (m) { return (Math.floor(m / 60) < 10 ? "0" : "") + Math.floor(m / 60) + (m % 60 < 10 ? "0" : "") + (m % 60) + "00"; };
+        L.push("DTSTART:" + icsDate(i.date) + "T" + hh(start), "DTEND:" + icsDate(endDay) + "T" + hh(endM));
+      } else L.push("DTSTART;VALUE=DATE:" + icsDate(i.date), "DTEND;VALUE=DATE:" + icsDate(addDays(endDay, 1)));
+      L.push("SUMMARY:" + icsText(i.label));
+      if (i.sub) L.push("DESCRIPTION:" + icsText(i.sub));
+      if (t) L.push("BEGIN:VALARM", "TRIGGER:-PT60M", "ACTION:DISPLAY", "DESCRIPTION:" + icsText(i.label), "END:VALARM");
+      L.push("END:VEVENT");
+    });
+    L.push("END:VCALENDAR");
+    return L.map(icsFold).join("\r\n") + "\r\n";
+  }
   /* Execution: stages, deadlines, tracking kit, payout, results checks, backups. */
   var DEAL_STAGES = [["briefed", "Briefed"], ["draft", "Draft in"], ["changes", "Changes asked"], ["approved", "Approved"], ["posted", "Posted"]];
   function dealStage(x) {
@@ -1297,6 +1425,12 @@
       m.results = m.results || {};
       Object.keys(t.results || {}).forEach(function (f) { pick("campaign", m, m.title, "results." + f, m.results[f], t.results[f], function (v) { m.results[f] = v; }); });
     });
+    out.events = out.events || []; stats.addedEvents = 0;
+    (theirs.events || []).forEach(function (t) {
+      var cid = (t.creatorIds || []).map(function (id) { return cmap[id] || id; });
+      if (out.events.some(function (x) { return x.id === t.id || (lc(x.title) === lc(t.title) && x.date === t.date); })) return;
+      var e = JSON.parse(JSON.stringify(t)); e.creatorIds = cid; e.campaignId = e.campaignId || ""; out.events.push(e); stats.addedEvents++;
+    });
     out.proposals = out.proposals || []; stats.addedProposals = 0;
     var rank = { draft: 0, sent: 1, lost: 2, won: 3 };
     (theirs.proposals || []).forEach(function (t) {
@@ -1426,7 +1560,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, CAMPAIGN_TYPES: CAMPAIGN_TYPES, campaignType: campaignType, DEAL_TYPES: DEAL_TYPES, dealTypeOf: dealTypeOf, VISIT_STATUS: VISIT_STATUS, visitIssues: visitIssues, visitSummary: visitSummary, openingTimeline: openingTimeline, DISCLOSURE_LINE: DISCLOSURE_LINE, campaignBrief: campaignBrief, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    EVENT_TYPES: EVENT_TYPES, CAL_KINDS: CAL_KINDS, FESTIVALS: FESTIVALS, parseTime: parseTime, validateEvent: validateEvent, monthGrid: monthGrid, calendarItems: calendarItems, itemsOn: itemsOn, calendarClashes: calendarClashes, calendarHints: calendarHints, toICS: toICS, dealIssues: dealIssues, dealTotals: dealTotals, CAMPAIGN_TYPES: CAMPAIGN_TYPES, campaignType: campaignType, DEAL_TYPES: DEAL_TYPES, dealTypeOf: dealTypeOf, VISIT_STATUS: VISIT_STATUS, visitIssues: visitIssues, visitSummary: visitSummary, openingTimeline: openingTimeline, DISCLOSURE_LINE: DISCLOSURE_LINE, campaignBrief: campaignBrief, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });
