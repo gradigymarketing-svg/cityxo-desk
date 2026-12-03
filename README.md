@@ -11,7 +11,7 @@ A free, no-install web tool for influencer agencies whose goal is to **land bran
 | **Brand Radar** | List brands you want to win. Tick the signals you have noticed (new launch, running ads, hiring marketing, new outlet, festival push, funding). CityXO Desk ranks them Hot, Warm or Cold from how strong and how recent the signals are and how well your creators fit. |
 | **Outreach drafts** | One click writes a first message from the brand's strongest signal, in English or Hinglish, and sets a follow-up date. |
 | **Pitch Match** | Choose a brand. Your creators are ranked for it (niche, city, language, engagement, rate vs budget). Pick deliverables and get the total cost, expected views, cost per 1,000 views, and a pitch you can copy or print. |
-| **Pipeline** | Lead, Pitched, Replied, Negotiating, Won, Lost. Follow-ups due show on the dashboard and as a badge in the menu. Reply rate and win rate are calculated for you. |
+| **Pipeline** | Lead, Pitched, Replied, Negotiating, Won, Not interested. Follow-ups due show on the dashboard and as a badge in the menu. Reply rate and win rate are calculated for you. |
 | **Creators and onboarding** | Roster with a checklist (consent, agreement, PAN, GST, payment, ad disclosure), a rate check, and a printable media kit per creator. Creators can onboard themselves from a link (see below). |
 | **Case Studies** | Enter what a campaign delivered and get a one-page case study (views, engagement, cost per 1,000 views, cost per click, sales) to print or copy. |
 

@@ -7,7 +7,7 @@
 
   /* ------------------------------------------------------------ constants */
   var STAGES = ["lead", "pitched", "replied", "negotiating", "won", "lost"];
-  var STAGE_LABEL = { lead: "Lead", pitched: "Pitched", replied: "Replied", negotiating: "Negotiating", won: "Won", lost: "Lost" };
+  var STAGE_LABEL = { lead: "Lead", pitched: "Pitched", replied: "Replied", negotiating: "Negotiating", won: "Won", lost: "Not interested" };
 
   // Signals a brand may be about to spend on influencers. Weights are heuristics, not measured facts.
   var SIGNALS = [
