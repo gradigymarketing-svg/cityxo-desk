@@ -215,7 +215,7 @@
     ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["brands", "Brand Database", "▦"], ["pitch", "Pitch Match", "✦"], ["proposals", "Proposals", "✎"],
     ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
   ];
-  var lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
+  var qrCurrent = null, lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
   var ui = { brands: { q: "", cat: "", city: "", stage: "", issue: "", n: 100 }, admin: { type: "", q: "", n: 50 }, radar: { q: "", cat: "", pri: "" }, creators: crInit(), pitch: pitchInit() };
   function crInit() { return { q: "", status: "", city: "", niche: "", tag: "", vet: "", quality: "", sort: "newest", page: 1, sel: {} }; }
   function pitchInit() { return { brandId: "", band: "", fee: null, goal: "", picks: {}, f: { sameCity: false, requireStats: false, vettedOnly: false, hideFlagged: false, onboardedOnly: false, tag: "", minFollowers: "" } }; }
@@ -1094,8 +1094,8 @@
         var paid = r.x.balancePaid ? "Paid" : r.x.advancePaid ? "Advance paid" : "Unpaid";
         return "<tr><td>" + esc(r.c.name) + "</td><td>" + D.fmtINR(r.p.fee) + "</td><td>" + (r.p.tds ? D.fmtINR(r.p.tds) : "-") + "</td><td>" + (r.p.gst ? D.fmtINR(r.p.gst) : "-") + "</td><td><b>" + D.fmtINR(r.p.net) + "</b></td><td>" + esc(r.p.invoice || "-") + "</td><td>" + esc(r.x.payDue || "-") + "</td><td>" + paid + "</td></tr>";
       }).join("") + '<tr><td><b>Total</b></td><td>' + D.fmtINR(pt.fee) + "</td><td>" + D.fmtINR(pt.tds) + "</td><td>" + D.fmtINR(pt.gst) + "</td><td><b>" + D.fmtINR(pt.net) + '</b></td><td colspan="3"></td></tr></tbody></table></div><div class="hint">Net payable = fee + GST - TDS. TDS is worked on the fee before GST. Deposit the TDS yourself and keep the creator invoice. Not tax advice.</div>' +
-      '<h3>Tracking kit</h3><div class="hint">' + esc(D.attributionRule(cp)) + " " + copyBtn("Copy rule", D.attributionRule(cp)) + '</div><div class="tablewrap"><table><thead><tr><th>Creator</th><th>Tracked link</th><th>Code</th></tr></thead><tbody>' + rows.map(function (r) {
-        return "<tr><td>" + esc(r.c.name) + '</td><td class="small">' + (r.kit.link ? copyBtn("Copy link", r.kit.link) : '<span class="muted">Add a landing page link above</span>') + "</td><td>" + (r.kit.code ? "<b>" + esc(r.kit.code) + "</b> " + copyBtn("Copy", r.kit.code) : '<span class="muted">No code yet</span>') + "</td></tr>";
+      '<h3>Tracking kit</h3><div class="hint">' + esc(D.attributionRule(cp)) + " " + copyBtn("Copy rule", D.attributionRule(cp)) + '</div><div class="tablewrap"><table><thead><tr><th>Creator</th><th>Tracked link</th><th>QR</th><th>Code</th></tr></thead><tbody>' + rows.map(function (r) {
+        return "<tr><td>" + esc(r.c.name) + '</td><td class="small">' + (r.kit.link ? copyBtn("Copy link", r.kit.link) : '<span class="muted">Add a landing page link above</span>') + '</td><td>' + (r.kit.link ? '<button type="button" class="btn sm" data-act="kit-qr" data-id="' + esc(r.c.id) + '">QR code</button>' : "") + "</td><td>" + (r.kit.code ? "<b>" + esc(r.kit.code) + "</b> " + copyBtn("Copy", r.kit.code) : '<span class="muted">No code yet</span>') + "</td></tr>";
       }).join("") + "</tbody></table></div>" : "");
   }
   function renderCampaignExtras() {
@@ -1508,6 +1508,23 @@
       case "bk-export": { var sc3 = selectedCreators(); download("creators-selected.csv", creatorsCSV(sc3), "text/csv"); toast("Exported " + sc3.length + " creators (not encrypted)"); break; }
       case "bk-del": { var sc4 = selectedCreators(); if (!sc4.length) break; dangerFlow({ title: "Delete " + sc4.length + " creators", word: "DELETE", finalLabel: "Delete " + sc4.length + " creators", canBackup: true, summary: "This permanently deletes <b>" + sc4.length + " selected creators</b> and removes them from any campaigns.", run: function () { var ids = {}; sc4.forEach(function (c) { ids[c.id] = true; }); S.creators = S.creators.filter(function (c) { return !ids[c.id]; }); logEvent("delete", "Deleted " + sc4.length + " creators"); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return !ids[x]; }); }); ui.creators.sel = {}; save(); render(); toast("Deleted " + sc4.length + " creators"); } }); break; }
       case "creator-del": { var c = byId(S.creators, id); if (c) confirmBox('Delete "' + c.name + '"?', "Delete", function () { S.creators = S.creators.filter(function (x) { return x.id !== id; }); logEvent("delete", "Deleted creator " + c.name); S.campaigns.forEach(function (cp) { cp.creatorIds = cp.creatorIds.filter(function (x) { return x !== id; }); }); save(); location.hash = "#/creators"; toast("Creator deleted"); }, true); break; }
+      case "kit-qr": {
+        var qc = byId(S.creators, id); if (!qc || !campaignCurrent || !window.QR) break;
+        var qk = D.trackingKit(campaignCurrent, qc, (campaignCurrent.deals || {})[id]); if (!qk.link) break;
+        var qsvg; try { qsvg = window.QR.svg(qk.link, { label: "QR code for " + qc.name }); } catch (qe) { toast("This link is too long for a QR code", true); break; }
+        qrCurrent = { svg: qsvg, link: qk.link, name: qc.name, file: D.slugify((campaignCurrent.title || "campaign") + "-" + (qc.handle || qc.name)) };
+        openModal('<h2>QR code for ' + esc(qc.name) + '</h2><div class="qr-box">' + qsvg + '</div><p class="small muted" style="word-break:break-all">' + esc(qk.link) + '</p><p class="small muted">Scanning opens this tracked link, so the visit is counted for ' + esc(qc.name) + '. Use it on posters, table tents and in-venue stands. Test it with a phone before you print.</p><div class="row"><button type="button" class="btn primary" data-act="qr-png">Download PNG</button><button type="button" class="btn" data-act="qr-svg">Download SVG</button><button type="button" class="btn" data-act="close">Close</button></div>');
+        break;
+      }
+      case "qr-svg": if (qrCurrent) download("qr-" + qrCurrent.file + ".svg", qrCurrent.svg, "image/svg+xml"); break;
+      case "qr-png": if (qrCurrent) {
+        var qimg = new Image(), qurl = URL.createObjectURL(new Blob([qrCurrent.svg], { type: "image/svg+xml" })), qn = qrCurrent.file;
+        qimg.onload = function () {
+          var cv = document.createElement("canvas"); cv.width = cv.height = 1024; var cx = cv.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(qimg, 0, 0, 1024, 1024); URL.revokeObjectURL(qurl);
+          cv.toBlob(function (bl) { var a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = "qr-" + qn + ".png"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); });
+        };
+        qimg.src = qurl;
+      } break;
       case "kit-copy": { var kc = byId(S.creators, id); if (kc) copyText(kitText(kc), "Media kit text copied"); break; }
       case "copy-join": copyText($("#join-link").value, "Join link copied"); break;
       case "copy-join-out": copyText($("#join-out").value, "Code copied"); break;
