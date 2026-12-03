@@ -679,6 +679,8 @@
     (cp.creatorIds || []).forEach(function (id) {
       var x = d[id] || {}, name = x._name || id;
       if (x.posted && !x.disclosureOk) out.push({ id: id, level: "bad", text: "Posted but disclosure not checked" });
+      var stg = dealStage(x), material = num(x.fee) > 0 || num(x.barterValue) > 0 || !!String(x.barterItem || "").trim() || dealTypeOf(x) === "commission";
+      if (!x.disclosureOk && material && (stg === "draft" || stg === "changes")) out.push({ id: id, level: "warn", text: "Check the draft has a disclosure label (#collab or paid partnership). Free stays, meals and products count." });
       if (x.approved && !x.balancePaid && num(x.fee) > 0) out.push({ id: id, level: "warn", text: "Approved but balance not paid" });
       if (!x.usage || x.usage === "none") out.push({ id: id, level: "warn", text: "Usage rights not agreed" });
       if (num(x.barterValue) > 0 && !String(x.barterItem || "").trim()) out.push({ id: id, level: "warn", text: "Barter value entered but no description of what is given (stay, meal, product)" });
@@ -698,6 +700,89 @@
       codeUses += num(x.codeUses);
     });
     return { fee: fee, paid: Math.round(paid), due: Math.round(fee - paid), codeUses: codeUses, barter: barter };
+  }
+
+  /* Campaign types, deal types, visit planner, brief templates. */
+  var CAMPAIGN_TYPES = [
+    { id: "sponsored", label: "Sponsored post or reel", visits: false, what: "A creator posts about the brand for a fee.", deliver: "1 reel, 3 stories, 1 link in bio", kpi: "Views, saves, clicks", check: ["Brief approved", "Draft approved", "Disclosure label on post", "7-day results recorded"] },
+    { id: "gifting", label: "Gifting or seeding", visits: false, what: "Free product or kit sent, with no promise of a post.", deliver: "Kit sent; a story or post if they like it", kpi: "Posts received per kit sent", check: ["Kit sent and logged", "Follow-up after 7 days", "Disclosure label if they post", "Tag and reshare their post"] },
+    { id: "barter", label: "Barter (free stay or meal for content)", visits: true, what: "Free stay, meal or service in exchange for content.", deliver: "1 reel, 3 stories, location tag", kpi: "Views, saves, enquiries", check: ["Written barter terms agreed", "Rupee value of the barter noted", "Visit confirmed", "Disclosure label on post", "Ask your accountant about GST on barter"] },
+    { id: "giveaway", label: "Giveaway or contest", visits: false, what: "A prize and entry rules, run through a creator's page.", deliver: "1 announcement reel, 2 reminder stories, winner story", kpi: "Entries, new followers, reach", check: ["Prize and value fixed", "Entry rules and dates written", "Winner picked with proof", "Disclosure label on every post", "Platform rules followed"] },
+    { id: "opening", label: "Outlet opening", visits: true, what: "Creators visit around the opening to create buzz.", deliver: "Teaser story, live stories on the day, reel within 48 hours", kpi: "Footfall, code uses, views", check: ["Creator slots confirmed", "Teaser date set", "Offer code live for the week", "Story and reel deadlines set", "Counter staff briefed to tally codes"] },
+    { id: "visit", label: "Visit, tasting or review", visits: true, what: "A creator visits the venue and posts about it.", deliver: "1 reel, 3 stories, location tag", kpi: "Views, saves, code uses", check: ["Visit slot confirmed", "What the venue gives, with its rupee value", "Reel due within 48 hours of the visit", "Disclosure label on post"] },
+    { id: "event", label: "Event", visits: true, what: "A launch, party or festival with creators invited.", deliver: "Live stories, recap reel within 48 hours", kpi: "Attendance, views, sign-ups", check: ["Guest list and RSVPs", "Run-of-show shared", "Recap reel deadline set", "Disclosure label on posts"] },
+    { id: "citypage", label: "City-page campaign", visits: false, what: "City or local-interest pages feature the brand.", deliver: "Listicle slot or feature post", kpi: "Reach in the city, saves", check: ["Audience in your city checked", "Slot and price agreed", "Disclosure label on post"] },
+    { id: "ugc", label: "UGC (content for the brand's own use)", visits: false, what: "Creators make content that the brand posts or uses in ads.", deliver: "Agreed number of videos or photos, raw files", kpi: "Assets delivered, cost per asset", check: ["Number of assets agreed", "Raw files received", "Usage terms and end date agreed", "Revision limit agreed"] },
+    { id: "whitelist", label: "Whitelisting / paid partnership ads", visits: false, what: "The brand runs ads through the creator's handle.", deliver: "Ad permission and partnership ad code", kpi: "Ad results, cost per result", check: ["Ad permission granted", "Ad code saved", "Run dates and rights end date agreed", "Fee agreed on top of the base rate"] },
+    { id: "affiliate", label: "Affiliate or promo code", visits: false, what: "The creator is paid by sales or sign-ups from a code or link.", deliver: "Code and tracked link in post", kpi: "Code uses, sales", check: ["Code and link created per creator", "Commission rule written down", "Counter staff tally sheet", "Payout date agreed"] },
+    { id: "live", label: "Live shopping or takeover", visits: false, what: "A live session or a short page takeover to sell.", deliver: "1 live session with a promo", kpi: "Orders during the session", check: ["Session date and promo planned", "Product available", "Disclosure said on the live"] },
+    { id: "ambassador", label: "Ambassador (long term)", visits: false, what: "A creator works with the brand for months.", deliver: "Monthly posts against a quota", kpi: "Posts delivered, results per month", check: ["Monthly quota agreed", "Renewal date set", "Review results before renewing", "Disclosure label on every post"] },
+    { id: "cocreate", label: "Co-created product", visits: false, what: "A product made with a creator, often with a revenue share.", deliver: "Milestones: design, sample, launch", kpi: "Units sold, revenue share", check: ["Milestones and dates agreed", "Revenue share written down", "Approval steps agreed"] }
+  ];
+  function campaignType(id) { return CAMPAIGN_TYPES.filter(function (t) { return t.id === id; })[0] || null; }
+  var DEAL_TYPES = [["paid", "Paid"], ["barter", "Barter"], ["hybrid", "Paid + barter"], ["commission", "Commission / code"], ["retainer", "Retainer"]];
+  function dealTypeOf(x) {
+    x = x || {};
+    if (DEAL_TYPES.some(function (t) { return t[0] === x.dealType; })) return x.dealType;
+    var hasBarter = num(x.barterValue) > 0 || !!String(x.barterItem || "").trim();
+    return hasBarter && num(x.fee) > 0 ? "hybrid" : hasBarter ? "barter" : "paid";
+  }
+  var VISIT_STATUS = [["", "Not planned"], ["invited", "Invited"], ["confirmed", "Confirmed"], ["attended", "Attended"], ["noshow", "No-show"]];
+  function visitIssues(cp, today) {
+    today = today || todayISO();
+    var out = [], d = cp.deals || {};
+    (cp.creatorIds || []).forEach(function (id) {
+      var x = d[id] || {}, st = x.visitStatus || "", vd = x.visitDate || "";
+      if (!st && !vd) return;
+      var when = vd ? " on " + vd + (x.visitTime ? " at " + x.visitTime : "") : "";
+      if (st === "noshow") { out.push({ id: id, kind: "visit", level: "bad", text: "No-show" + when + ". Reschedule or swap in a backup." }); return; }
+      if (st === "attended") { if (!x.postDue && vd) out.push({ id: id, kind: "visit", level: "warn", text: "Visited" + when + ". Set the post due date (suggest " + addDays(vd, 2) + ", 48 hours after the visit)." }); return; }
+      if (vd && vd < today) out.push({ id: id, kind: "visit", level: "warn", text: "Visit date " + vd + " has passed. Mark it attended or no-show." });
+      else if (vd === today && st === "confirmed") out.push({ id: id, kind: "visit", level: "warn", text: "Visit today" + (x.visitTime ? " at " + x.visitTime : "") + "." });
+      else if (vd && daysBetween(today, vd) <= 2 && st === "invited") out.push({ id: id, kind: "visit", level: "warn", text: "Visit in " + daysBetween(today, vd) + " day" + (daysBetween(today, vd) === 1 ? "" : "s") + " but not confirmed yet." });
+    });
+    return out;
+  }
+  function visitSummary(cp) {
+    var d = cp.deals || {}, s = { total: 0, invited: 0, confirmed: 0, attended: 0, noshow: 0, turnoutPct: null };
+    (cp.creatorIds || []).forEach(function (id) { var st = (d[id] || {}).visitStatus; if (!st) return; s.total++; s[st]++; });
+    var decided = s.attended + s.noshow; s.turnoutPct = decided ? Math.round(s.attended / decided * 100) : null;
+    return s;
+  }
+  function openingTimeline(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return [];
+    return [[-7, "Send briefs and confirm creator slots"], [-3, "Teaser story goes live"], [-1, "Check the offer code works and counter staff know it"], [0, "Opening day: creators visit, live stories"], [2, "Reels due (48 hours after the visit)"], [7, "Record 7-day results and code uses"], [30, "Record 30-day results; send the report"]].map(function (r) { return { date: addDays(date, r[0]), text: r[1] }; });
+  }
+  var DISCLOSURE_LINE = "Add a clear disclosure, such as #collab or the Instagram paid partnership label, in the first line or on the video. It is needed even when the stay, meal or product is free.";
+  function campaignBrief(ctx) {
+    ctx = ctx || {};
+    var cp = ctx.campaign || {}, b = ctx.brand || {}, c = ctx.creator || {}, x = ctx.deal || {}, ag = ctx.agency || {}, t = campaignType(cp.type) || campaignType("sponsored");
+    var L = [], put = function (k, v) { L.push(k + ": " + v); };
+    L.push("Hi " + (c.name ? String(c.name).split(" ")[0] : "[creator]") + ", here is the brief for " + (b.name || "[brand]") + (cp.title ? " (" + cp.title + ")" : "") + ".");
+    L.push("");
+    put("Type", t.label);
+    var gives = String(x.barterItem || "").trim();
+    if (t.visits || gives) put("What you get", gives || "[what the venue gives]" );
+    if (num(x.fee) > 0) put("Fee", "INR " + num(x.fee));
+    if (t.visits) put("Visit", x.visitDate ? x.visitDate + (x.visitTime ? " at " + x.visitTime : "") : "[date and time]");
+    put("What to post", t.deliver);
+    if (cp.type === "visit" || cp.type === "opening" || cp.type === "barter") put("What to show", "[dishes, room or features to cover]");
+    put("One message to land", "[one line about " + (b.name || "the brand") + "]");
+    if (cp.type === "giveaway") { put("Prize", "[prize and value]"); put("Entry rules and dates", "[rules, start and end date]"); put("Winner", "[how the winner is picked; save proof]"); }
+    if (cp.type === "ugc") { put("Assets", "[number of videos or photos]"); put("Raw files", "Send the raw files with the final cut"); put("Revisions", "[number] rounds included"); put("Usage", "[where and until when the brand can use it]"); }
+    if (cp.type === "whitelist") { put("Ad permission", "Allow the brand to run ads through your handle and send the partnership ad code"); put("Rights until", x.usageEnd || "[date]"); }
+    if (cp.type === "affiliate") put("Commission", "[rule, for example 10 percent of sales through your code]");
+    if (cp.type === "gifting") put("Note", "There is no obligation to post. If you do post, follow the disclosure rule below.");
+    if (x.code) put("Your code", x.code);
+    if (cp.baseUrl) put("Link", cp.baseUrl);
+    var due = x.postDue || (x.visitDate ? addDays(x.visitDate, 2) : "");
+    if (cp.type !== "gifting") put("Draft and post", (x.draftDue ? "draft by " + x.draftDue + ", " : "") + (due ? "post by " + due : "post within 48 hours of the visit"));
+    put("Tag", "@" + String(b.handle || b.name || "brand").replace(/^@/, "") + (t.visits ? " and the location" : ""));
+    put("Disclosure", DISCLOSURE_LINE);
+    L.push("");
+    L.push("Send the draft for approval before posting. Do not post until it is approved.");
+    if (ag.name) L.push("Thanks, " + ag.name);
+    return L.join("\n");
   }
   /* Execution: stages, deadlines, tracking kit, payout, results checks, backups. */
   var DEAL_STAGES = [["briefed", "Briefed"], ["draft", "Draft in"], ["changes", "Changes asked"], ["approved", "Approved"], ["posted", "Posted"]];
@@ -1207,6 +1292,7 @@
       if (!m) { var cp = JSON.parse(JSON.stringify(t)); cp.brandId = tb; cp.creatorIds = tcr; out.campaigns.push(cp); stats.addedCampaigns++; return; }
       m.creatorIds = (m.creatorIds || []).concat(tcr).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
       m.deals = m.deals || {}; Object.keys(t.deals || {}).forEach(function (id) { var mid = cmap[id] || id; if (!m.deals[mid]) m.deals[mid] = JSON.parse(JSON.stringify(t.deals[id])); });
+      m.type = m.type || t.type || ""; m.openingDate = m.openingDate || t.openingDate || "";
       m.postLinks = (m.postLinks || []).concat((t.postLinks || []).filter(function (u) { return (m.postLinks || []).indexOf(u) < 0; }));
       m.results = m.results || {};
       Object.keys(t.results || {}).forEach(function (f) { pick("campaign", m, m.title, "results." + f, m.results[f], t.results[f], function (v) { m.results[f] = v; }); });
@@ -1340,7 +1426,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    dealIssues: dealIssues, dealTotals: dealTotals, CAMPAIGN_TYPES: CAMPAIGN_TYPES, campaignType: campaignType, DEAL_TYPES: DEAL_TYPES, dealTypeOf: dealTypeOf, VISIT_STATUS: VISIT_STATUS, visitIssues: visitIssues, visitSummary: visitSummary, openingTimeline: openingTimeline, DISCLOSURE_LINE: DISCLOSURE_LINE, campaignBrief: campaignBrief, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });
