@@ -1,4 +1,4 @@
-/* dealdesk app: all data stays in this browser, encrypted with your passphrase (see vault.js). No server, no tracking. */
+/* CityXO Desk app: all data stays in this browser, encrypted with your passphrase (see vault.js). No server, no tracking. */
 (function () {
   "use strict";
   var D = window.DD, V = window.DDV;
@@ -203,7 +203,7 @@
         if ($("#df-word").value !== o.word) return;
         this.disabled = true;
         try {
-          if (wantBackup) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("dealdesk-before-delete-" + today() + ".ddvault", env, "application/json"); }
+          if (wantBackup) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("cityxo-desk-before-delete-" + today() + ".ddvault", env, "application/json"); }
           closeModal(); o.run();
         } catch (err) { toast(err.message || "Something went wrong. Nothing was deleted.", true); this.disabled = false; }
       };
@@ -238,17 +238,17 @@
     side.style.display = ""; $("#app").style.display = ""; main.style.padding = ""; main.style.maxWidth = "";
     S.brands.forEach(migrateBrand);
     var due = D.followUpsDue(S.brands, today()).length;
-    side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div>' + (S.agency.name ? '<div class="ws-switch" title="' + esc(S.agency.name) + '">' + esc(S.agency.name) + '</div>' : '<a class="ws-switch" href="#/data" style="display:block;color:#b4f0d5">Set your agency name</a>') + '<nav class="nav">' + NAV.map(function (n) {
+    side.innerHTML = '<div class="logo"><i>C</i>CityXO Desk</div><div class="ws-label">WORKSPACE</div>' + (S.agency.name ? '<div class="ws-switch" title="' + esc(S.agency.name) + '">' + esc(S.agency.name) + '</div>' : '<a class="ws-switch" href="#/data" style="display:block;color:#b4f0d5">Set your agency name</a>') + '<nav class="nav">' + NAV.map(function (n) {
       var on = r.name === n[0] || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign") || (n[0] === "proposals" && r.name === "proposal");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
     var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, proposals: viewProposals, proposal: viewProposal, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
-    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
-    var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
+    var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "CityXO Desk"])[1];
+    var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · CityXO Desk") + "</div>$2");
     main.innerHTML = '<header class="topbar no-print"><div class="crumb">Workspace <span>/</span> ' + esc(t) + '</div><label class="gsearch"><span aria-hidden="true">&#8981;</span><input id="gsearch" type="search" placeholder="Search creators or brands, then press Enter" aria-label="Search creators and brands" autocomplete="off"></label><div class="top-actions"><span class="av tone-0 sm nom" title="' + esc(S.agency.owner || "You") + '">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + "</span></div></header>" + '<div class="page">' + body + "</div>";
-    document.title = t + " - dealdesk";
+    document.title = t + " - CityXO Desk";
     if (r.name === "radar") renderRadarList();
     if (r.name === "brands") renderBrandList();
     if (r.name === "creators") renderCreatorList();
@@ -334,7 +334,7 @@
     var el = $("#radar-list"); if (!el) return;
     if (!items.length) {
       el.innerHTML = S.brands.length ? '<div class="empty"><h3>No brands match these filters</h3></div>' :
-        '<div class="empty"><h3>No brands yet</h3><p>Add a brand you want to win, tick the signals you have noticed, and dealdesk ranks it against your creators.</p><div class="row" style="justify-content:center;margin-top:10px">' + loadSampleBtn() + '<button class="btn" data-act="brand-new">Add a brand</button></div></div>';
+        '<div class="empty"><h3>No brands yet</h3><p>Add a brand you want to win, tick the signals you have noticed, and CityXO Desk ranks it against your creators.</p><div class="row" style="justify-content:center;margin-top:10px">' + loadSampleBtn() + '<button class="btn" data-act="brand-new">Add a brand</button></div></div>';
       return;
     }
     el.innerHTML = items.map(function (x) {
@@ -470,7 +470,7 @@
     var qb = r && r.query && r.query.get("b");
     if (qb && byId(S.brands, qb) && ui.pitch.brandId !== qb) { ui.pitch.brandId = qb; ui.pitch.band = ""; ui.pitch.picks = null; }
     if (ui.pitch.fee == null) ui.pitch.fee = S.agency.feePct == null ? 15 : S.agency.feePct;
-    var h = '<div class="page-head"><div><h1>Pitch Match</h1><p>Pick a brand and dealdesk ranks your creators for it, adds up the cost and expected views, and writes the pitch.</p></div></div>';
+    var h = '<div class="page-head"><div><h1>Pitch Match</h1><p>Pick a brand and CityXO Desk ranks your creators for it, adds up the cost and expected views, and writes the pitch.</p></div></div>';
     if (!S.brands.length || !S.creators.length) {
       return h + '<div class="empty"><h3>You need at least one brand and one creator</h3><p>Brands: ' + S.brands.length + " · Creators: " + S.creators.length + '</p><div class="row" style="justify-content:center;margin-top:10px">' + loadSampleBtn() + '<a class="btn" href="#/radar">Add brand</a><a class="btn" href="#/creators">Add creator</a></div></div>';
     }
@@ -529,7 +529,7 @@
     var link = location.origin && location.origin !== "null" && S.keys ? location.origin + location.pathname + "#/join?k=" + V.pubToParam(S.keys.pub) + (S.agency.name ? "&a=" + encodeURIComponent(S.agency.name) : "") : "";
     return '<div class="page-head"><div><h1>Creators</h1><p>Your roster. Send the join link to a creator, they fill the form and send back a code, and you paste it here. No accounts, no server.</p></div>' +
       '<div class="row no-print"><button class="btn" data-act="import-cityxo">Import CITY XO export</button><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
-      '<div class="card no-print" style="margin-bottom:16px"><h2>Onboard a creator</h2><div class="split"><div><label class="f">1. Send this link</label>' + (link ? '<div class="row"><input type="text" readonly value="' + esc(link) + '" id="join-link" aria-label="Join link"><button class="btn" data-act="copy-join">Copy</button></div>' : '<p class="small muted">Open dealdesk from its web address (GitHub Pages) to get a shareable join link.</p>') +
+      '<div class="card no-print" style="margin-bottom:16px"><h2>Onboard a creator</h2><div class="split"><div><label class="f">1. Send this link</label>' + (link ? '<div class="row"><input type="text" readonly value="' + esc(link) + '" id="join-link" aria-label="Join link"><button class="btn" data-act="copy-join">Copy</button></div>' : '<p class="small muted">Open CityXO Desk from its web address (GitHub Pages) to get a shareable join link.</p>') +
       '<div class="hint">The creator fills a form on their phone and gets an encrypted code that only your workspace can open.</div></div><div><label class="f" for="join-code">2. Paste the code they send back</label><div class="row"><input type="text" id="join-code" placeholder="DD1...."><button class="btn primary" data-act="import-code">Add to roster</button></div></div></div></div>' +
       crToolbar() +
       '<div id="creator-list"></div><input type="file" id="file-creators" accept=".csv,text/csv" hidden><input type="file" id="file-cityxo" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values" hidden>';
@@ -1224,7 +1224,7 @@
     var exists = !!readVault();
     var restore = '<details class="card" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Restore from an encrypted backup</summary><form id="gate-restore-form" style="margin-top:12px"><div class="field"><label class="f" for="gr-file">Backup file (.ddvault)</label><input type="file" id="gr-file" accept=".ddvault,application/json"></div><div class="field"><label class="f" for="gr-pass">Passphrase of that backup</label><input type="password" id="gr-pass" autocomplete="current-password"></div><div class="hint">' + (exists ? "This replaces the workspace stored in this browser." : "This sets up this browser with that workspace.") + '</div><button class="btn" type="submit" style="margin-top:10px">Restore</button></form></details>';
     if (!exists) {
-      main.innerHTML = '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>d</i>dealdesk</div><h1 style="margin-top:12px">Create your private workspace</h1><p class="muted">Everything you add is encrypted with this passphrase before it is saved, and it never leaves this browser. ' +
+      main.innerHTML = '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>C</i>CityXO Desk</div><h1 style="margin-top:12px">Create your private workspace</h1><p class="muted">Everything you add is encrypted with this passphrase before it is saved, and it never leaves this browser. ' +
         (hasLegacy() ? "Your existing data will be encrypted and the readable copy deleted." : "") + '</p><form id="gate-create-form" class="card" novalidate><div id="form-errs"></div>' +
         '<div class="field"><label class="f" for="gc-pass">Team passphrase</label><input type="password" id="gc-pass" autocomplete="new-password" data-gate="strength"><div id="gc-strength"></div></div>' +
         '<div class="field"><label class="f" for="gc-pass2">Repeat passphrase</label><input type="password" id="gc-pass2" autocomplete="new-password"></div>' +
@@ -1232,11 +1232,11 @@
         '<label class="check" style="margin-bottom:14px"><input type="checkbox" id="gc-ack"> I understand that if the passphrase is lost, the data cannot be recovered by anyone, including the developer.</label>' +
         '<button class="btn primary" type="submit">Create workspace</button></form>' + restore + "</div>";
     } else {
-      main.innerHTML = '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>d</i>dealdesk</div><h1 style="margin-top:12px">Unlock workspace</h1><p class="muted">' + esc(gateNote || "Enter your team passphrase. Data is decrypted only in this browser tab.") +
+      main.innerHTML = '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>C</i>CityXO Desk</div><h1 style="margin-top:12px">Unlock workspace</h1><p class="muted">' + esc(gateNote || "Enter your team passphrase. Data is decrypted only in this browser tab.") +
         '</p><form id="gate-unlock-form" class="card" novalidate><div id="form-errs"></div><div class="field"><label class="f" for="gu-pass">Passphrase</label><input type="password" id="gu-pass" autocomplete="current-password"></div><button class="btn primary" type="submit" id="gu-btn">Unlock</button></form>' +
         restore + '<p style="margin-top:16px"><button class="btn sm danger ghost" data-act="erase-vault">Erase this workspace from this browser</button></p></div>';
     }
-    document.title = "Unlock - dealdesk";
+    document.title = "Unlock - CityXO Desk";
     var f = $("#gc-pass") || $("#gu-pass"); if (f) f.focus();
   }
   function lockNow(note) {
@@ -1385,8 +1385,8 @@
   function viewJoin(q) {
     var agency = q.get("a") || "", keyOk = true;
     try { V.paramToPub(q.get("k")); } catch (e) { keyOk = false; }
-    if (!keyOk) return '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>d</i>dealdesk</div><h1 style="margin-top:12px">This link is incomplete</h1><p class="muted">It is missing the agency\'s encryption key, so your details cannot be protected. Please ask ' + (agency ? esc(agency) : "the agency") + " for a fresh join link.</p></div>";
-    return '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>d</i>dealdesk</div><h1 style="margin-top:12px">Join ' + (agency ? esc(agency) + "'s" : "the") + ' creator roster</h1><p class="muted">Fill this in. Nothing is uploaded: your details are encrypted on this device so only ' + (agency ? esc(agency) : "the agency") + " can read them. You get a code to send on WhatsApp or email.</p>" +
+    if (!keyOk) return '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>C</i>CityXO Desk</div><h1 style="margin-top:12px">This link is incomplete</h1><p class="muted">It is missing the agency\'s encryption key, so your details cannot be protected. Please ask ' + (agency ? esc(agency) : "the agency") + " for a fresh join link.</p></div>";
+    return '<div class="joinwrap"><div class="logo" style="color:var(--ink)"><i>C</i>CityXO Desk</div><h1 style="margin-top:12px">Join ' + (agency ? esc(agency) + "'s" : "the") + ' creator roster</h1><p class="muted">Fill this in. Nothing is uploaded: your details are encrypted on this device so only ' + (agency ? esc(agency) : "the agency") + " can read them. You get a code to send on WhatsApp or email.</p>" +
       '<form id="join-form" class="card" novalidate><div id="form-errs"></div>' + creatorFields({}) + '<div class="field"><label class="f" for="cf-notes">Anything else brands should know?</label><textarea id="cf-notes" name="notes"></textarea></div><label class="check" style="margin-bottom:14px"><input type="checkbox" name="consent"> I agree to share this profile with brands through the agency.</label><button class="btn primary" type="submit">Create my code</button></form>' +
       '<div id="join-result" class="card" style="margin-top:16px" hidden><h2>Your code</h2><p class="small muted">Copy this and send it to ' + (agency ? esc(agency) : "the agency") + '.</p><textarea id="join-out" readonly style="min-height:110px;font-family:monospace;font-size:12.5px"></textarea><div class="row" style="margin-top:10px"><button class="btn primary" data-act="copy-join-out">Copy code</button></div></div></div>';
   }
@@ -1404,7 +1404,7 @@
     switch (act) {
       case "close": closeModal(); break;
       case "ad-more": ui.admin.n += 100; $("#ad-rows").innerHTML = adminRows(); break;
-      case "ad-export": { var lg = adminLog().map(function (e) { return { time: e.t, event: e.type, details: e.note, device: e.dev }; }); download("dealdesk-activity-log-" + today() + ".csv", D.toCSV(lg, ["time", "event", "details", "device"]), "text/csv"); logEvent("export", "Activity log CSV (" + lg.length + " rows, not encrypted)"); save(); break; }
+      case "ad-export": { var lg = adminLog().map(function (e) { return { time: e.t, event: e.type, details: e.note, device: e.dev }; }); download("cityxo-desk-activity-log-" + today() + ".csv", D.toCSV(lg, ["time", "event", "details", "device"]), "text/csv"); logEvent("export", "Activity log CSV (" + lg.length + " rows, not encrypted)"); save(); break; }
       case "img-clear": { var iv = $("#img-val"), nm = t.closest("form") && t.closest("form").elements.name; if (iv) { iv.value = ""; $("#img-prev").innerHTML = avatar({ id: "p", name: nm ? nm.value : "" }, t.getAttribute("data-kind"), "xl"); } break; }
       case "lock": lockNow("Locked."); break;
       case "gen-pass": {
@@ -1423,7 +1423,7 @@
       case "rotate-keys": confirmBox("Reset join links? Links already sent to creators stop working, and so do codes they have not yet sent back.", "Reset", function () {
         V.generateJoinKeys().then(function (k) { S.keys = k; logEvent("keys", "Creator join links reset"); S.meta.keysResetAt = new Date().toISOString(); return save(); }).then(function () { render(); toast("Join links reset. Copy the new link from Creators."); });
       }); break;
-      case "export-vault": V.seal(JSON.stringify(S), vaultKey, vaultMeta).then(function (env) { download("dealdesk-backup-" + today() + ".ddvault", env, "application/json"); logEvent("backup", "Encrypted backup downloaded"); S.meta.lastBackupAt = new Date().toISOString(); save(); toast("Encrypted backup downloaded"); }); break;
+      case "export-vault": V.seal(JSON.stringify(S), vaultKey, vaultMeta).then(function (env) { download("cityxo-desk-backup-" + today() + ".ddvault", env, "application/json"); logEvent("backup", "Encrypted backup downloaded"); S.meta.lastBackupAt = new Date().toISOString(); save(); toast("Encrypted backup downloaded"); }); break;
       case "import-vault": $("#file-vault").click(); break;
       case "merge-vault": $("#file-merge").click(); break;
       case "merge-all-theirs": $$("select[data-ckey]").forEach(function (s) { s.value = "theirs"; }); break;
@@ -1660,7 +1660,7 @@
     try {
       setBusy(btn, true);
       var choices = {}; $$("select[data-ckey]").forEach(function (s) { if (s.value === "theirs") choices[s.getAttribute("data-ckey")] = "theirs"; });
-      if ($("#mg-backup") && $("#mg-backup").checked) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("dealdesk-before-merge-" + today() + ".ddvault", env, "application/json"); }
+      if ($("#mg-backup") && $("#mg-backup").checked) { var env = await V.seal(JSON.stringify(S), vaultKey, vaultMeta); download("cityxo-desk-before-merge-" + today() + ".ddvault", env, "application/json"); }
       var res = D.mergeWorkspaces(S, pendingMerge, choices);
       S = normalize(res.merged); S.keys = S.keys || (await V.generateJoinKeys());
       pendingMerge = null; pendingMergeText = ""; ui.creators = crInit();

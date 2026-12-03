@@ -1,4 +1,4 @@
-/* dealdesk vault: client-side encryption using the browser's WebCrypto. No server, no keys leave the device.
+/* CityXO Desk vault: client-side encryption using the browser's WebCrypto. No server, no keys leave the device.
  *
  *  - Data at rest: AES-256-GCM. Key derived from the workspace passphrase with PBKDF2-HMAC-SHA256 (600,000 iterations, random 16-byte salt).
  *  - Every save uses a fresh random 12-byte IV. GCM authenticates the data, so tampering or a wrong passphrase fails to open.
@@ -35,7 +35,7 @@
   function unb64url(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return unb64(s); }
 
   /* ---------------------------------------------------------------- passphrase */
-  var COMMON = ["password", "passphrase", "dealdesk", "letmein", "qwerty", "iloveyou", "welcome", "admin", "123456", "12345678", "111111", "abc123", "influencer", "marketing", "agency", "changeme", "india", "gradigy"];
+  var COMMON = ["password", "passphrase", "dealdesk", "cityxo", "cityxodesk", "letmein", "qwerty", "iloveyou", "welcome", "admin", "123456", "12345678", "111111", "abc123", "influencer", "marketing", "agency", "changeme", "india", "gradigy"];
   function passphraseCheck(p) {
     p = String(p || "");
     var problems = [], lower = p.toLowerCase();
@@ -77,8 +77,8 @@
   }
   function parseEnvelope(text) {
     var env;
-    try { env = JSON.parse(text); } catch (e) { throw new Error("This is not a dealdesk encrypted file."); }
-    if (!env || env.app !== "dealdesk" || env.v !== 1 || env.kdf !== "PBKDF2-SHA256" || env.cipher !== "AES-256-GCM" || !env.salt || !env.iv || !env.ct) throw new Error("This is not a dealdesk encrypted file.");
+    try { env = JSON.parse(text); } catch (e) { throw new Error("This is not a CityXO Desk encrypted file."); }
+    if (!env || env.app !== "dealdesk" || env.v !== 1 || env.kdf !== "PBKDF2-SHA256" || env.cipher !== "AES-256-GCM" || !env.salt || !env.iv || !env.ct) throw new Error("This is not a CityXO Desk encrypted file.");
     var iter = Number(env.iter);
     if (!isFinite(iter) || iter < 100000 || iter > 5000000) throw new Error("This file uses unsupported settings.");
     return env;

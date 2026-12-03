@@ -1,4 +1,4 @@
-/* dealdesk logic: pure functions, no DOM. Works in the browser (window.DD) and in Node (module.exports). */
+/* CityXO Desk logic: pure functions, no DOM. Works in the browser (window.DD) and in Node (module.exports). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.DD = factory();

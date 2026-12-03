@@ -1,14 +1,14 @@
-# dealdesk
+# CityXO Desk
 
 A free, no-install web tool for influencer agencies whose goal is to **land brands and get work**. It runs entirely in your browser: no server, no account, no tracking. Your data stays on your device.
 
-**Live app:** https://gradigymarketing-svg.github.io/dealdesk/
+**Live app:** https://gradigymarketing-svg.github.io/cityxo-desk/
 
 ## What it does
 
 | Screen | What it is for |
 |---|---|
-| **Brand Radar** | List brands you want to win. Tick the signals you have noticed (new launch, running ads, hiring marketing, new outlet, festival push, funding). dealdesk ranks them Hot, Warm or Cold from how strong and how recent the signals are and how well your creators fit. |
+| **Brand Radar** | List brands you want to win. Tick the signals you have noticed (new launch, running ads, hiring marketing, new outlet, festival push, funding). CityXO Desk ranks them Hot, Warm or Cold from how strong and how recent the signals are and how well your creators fit. |
 | **Outreach drafts** | One click writes a first message from the brand's strongest signal, in English or Hinglish, and sets a follow-up date. |
 | **Pitch Match** | Choose a brand. Your creators are ranked for it (niche, city, language, engagement, rate vs budget). Pick deliverables and get the total cost, expected views, cost per 1,000 views, and a pitch you can copy or print. |
 | **Pipeline** | Lead, Pitched, Replied, Negotiating, Won, Lost. Follow-ups due show on the dashboard and as a badge in the menu. Reply rate and win rate are calculated for you. |
@@ -23,7 +23,7 @@ A free, no-install web tool for influencer agencies whose goal is to **land bran
 
 ## Creator self-onboarding without a server
 
-On the Creators page, copy the join link and send it to a creator. They fill the form on their phone and get a short code (`DD1.…`) to send you on WhatsApp or email. Paste the code into dealdesk to add them to your roster. Their details never touch a server.
+On the Creators page, copy the join link and send it to a creator. They fill the form on their phone and get a short code (`DD1.…`) to send you on WhatsApp or email. Paste the code into CityXO Desk to add them to your roster. Their details never touch a server.
 
 ## Creator database
 
@@ -66,7 +66,7 @@ Destructive actions (Delete all data, Erase workspace, bulk delete) use a two-st
 
 ## Security model (read this)
 
-dealdesk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.
+CityXO Desk is a static site, so there is no server and no server-side login. Instead the whole workspace is **encrypted in your browser** and unlocked with a team passphrase.
 
 - Data is encrypted with AES-256-GCM. The key comes from your passphrase via PBKDF2-SHA256 (600,000 iterations, random salt). A fresh IV is used on every save. Tampering is detected.
 - The passphrase and key stay in memory only. Locking, reloading or closing the tab discards them. Auto-lock runs after 5 to 60 minutes of inactivity.
