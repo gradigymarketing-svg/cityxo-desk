@@ -16,8 +16,8 @@
   function today() { return D.todayISO(); }
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
   function titleCase(s) { return String(s || "").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
-  function socialBtns(c, short) {
-    var l = D.socialLinks(c); if (!l.length) return "";
+  function socialBtns(c, short, kind) {
+    var l = D.socialLinks(c, kind); if (!l.length) return "";
     return '<span class="socs no-print">' + l.map(function (x) { return '<a class="soc ' + x.key + '" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer" title="Open ' + esc(x.label) + ' in a new tab" aria-label="Open ' + esc(c.name) + "'s " + esc(x.label) + ' in a new tab">' + esc(short ? x.short : x.label) + "</a>"; }).join("") + "</span>";
   }
   var IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]{20,70000}$/;
@@ -338,9 +338,11 @@
     b = b || { category: "cafe", budgetBand: "25k-1L", signals: {}, contact: {}, signalDate: today(), city: S.agency.city || "", languages: ["hindi"] };
     var cats = Object.keys(D.CATEGORY_NICHES);
     var bands = Object.keys(D.BUDGET_BANDS);
+    function sf(id, name, label, b, key, ph) { return '<div class="field"><label class="f" for="' + id + '">' + label + '</label><input type="text" id="' + id + '" name="' + name + '" value="' + esc((b.social || {})[key] || "") + '"' + (ph ? ' placeholder="' + ph + '"' : "") + '></div>'; }
     return '<h2>' + (b.id ? "Edit brand" : "Add brand") + '</h2><form id="brand-form" data-id="' + esc(b.id || "") + '" novalidate><div id="form-errs"></div>' +
       '<div class="fgrid">' + imgField("logo", b) + '<div class="field"><label class="f" for="bf-name">Brand name *</label><input type="text" id="bf-name" name="name" value="' + esc(b.name) + '" required></div>' +
       '<div class="field"><label class="f" for="bf-handle">Instagram handle</label><input type="text" id="bf-handle" name="handle" value="' + esc(b.handle) + '" placeholder="brandname"></div>' +
+      sf("bf-yt", "s_youtube", "YouTube (link or channel)", b, "youtube", "youtube.com/@brand") + sf("bf-fb", "s_facebook", "Facebook page (link or name)", b, "facebook", "") + sf("bf-li", "s_linkedin", "LinkedIn company page (link or name)", b, "linkedin", "linkedin.com/company/brand") + sf("bf-x", "s_x", "X / Twitter (link or username)", b, "x", "") + sf("bf-web", "s_website", "Website", b, "website", "https://") +
       '<div class="field"><label class="f" for="bf-cat">Category</label><select id="bf-cat" name="category">' + cats.map(function (c) { return '<option value="' + c + '"' + (b.category === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="bf-city">City</label><input type="text" id="bf-city" name="city" value="' + esc(b.city) + '"></div>' +
       '<div class="field"><label class="f" for="bf-band">Likely budget (per campaign, INR)</label><select id="bf-band" name="budgetBand">' + bands.map(function (c) { return '<option value="' + c + '"' + (b.budgetBand === c ? " selected" : "") + ">" + (c === "unknown" ? "Not sure" : c.replace("<", "Under ").replace("L", " lakh").replace("k", "k")) + "</option>"; }).join("") + "</select></div>" +
@@ -367,7 +369,8 @@
     var obj = {
       name: String(f.get("name") || "").trim(), handle: String(f.get("handle") || "").replace(/^@/, "").trim(), category: f.get("category"), city: String(f.get("city") || "").trim(),
       budgetBand: f.get("budgetBand"), languages: D.splitList(f.get("languages")), contact: { name: String(f.get("contactName") || "").trim(), email: String(f.get("contactEmail") || "").trim(), phone: String(f.get("contactPhone") || "").trim() }, trigger: String(f.get("trigger") || "").trim(),
-      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), logo: safeImg(String(f.get("logo") || "")), signals: {}
+      signalDate: f.get("signalDate") || today(), notes: f.get("notes") || "", competitors: D.splitList(f.get("competitors")), logo: safeImg(String(f.get("logo") || "")), signals: {},
+      social: { youtube: String(f.get("s_youtube") || "").trim(), facebook: String(f.get("s_facebook") || "").trim(), linkedin: String(f.get("s_linkedin") || "").trim(), x: String(f.get("s_x") || "").trim(), website: String(f.get("s_website") || "").trim() }
     };
     D.SIGNALS.forEach(function (s) { obj.signals[s.key] = f.get("sig_" + s.key) === "on"; });
     var errs = D.validateBrand(obj); if (errs.length) return showErrs(errs);
@@ -410,7 +413,7 @@
       var items = S.brands.filter(function (b) { return b.stage === s; });
       return '<section class="col" aria-label="' + D.STAGE_LABEL[s] + '"><h3>' + D.STAGE_LABEL[s] + "<span>" + items.length + "</span></h3>" + items.map(function (b) {
         var dueNow = b.nextFollowUp && b.nextFollowUp <= t && s !== "won" && s !== "lost";
-        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + '<a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a>" + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" +
+        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + '<a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a>" + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") +
           (b.lastTouch ? '<div class="small muted">Last touch ' + relDay(b.lastTouch) + "</div>" : "") +
           (b.nextFollowUp && s !== "won" && s !== "lost" ? '<div class="small ' + (dueNow ? "due" : "muted") + '">Follow up ' + relDay(b.nextFollowUp) + "</div>" : "") +
           '<select aria-label="Move ' + esc(b.name) + ' to stage" data-change="stage" data-id="' + esc(b.id) + '">' + D.STAGES.map(function (x) { return '<option value="' + x + '"' + (x === s ? " selected" : "") + ">" + D.STAGE_LABEL[x] + "</option>"; }).join("") + "</select>" +
@@ -731,7 +734,7 @@
   }
   function extLink(url, label, cls) { return url ? '<a class="' + (cls || "btn sm") + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : ""; }
   function contactLinks(c, text, subject) {
-    return extLink(D.waLink(c.phone, text), "WhatsApp") + extLink(D.mailLink(c.email, subject || "", text || ""), "Email") + (c.handle ? extLink(D.socialUrl("instagram", c.handle), "Instagram") : "");
+    return extLink(D.waLink(c.phone, text), "WhatsApp") + extLink(D.mailLink(c.email, subject || "", text || ""), "Email") + (c.handle ? extLink(D.socialUrl("instagram", c.handle), "Instagram") : "") + (c.linkedin ? extLink(D.socialUrl("linkedin", c.linkedin), "LinkedIn") : "");
   }
   function viewBrand(r) {
     var b = byId(S.brands, r.id);
@@ -740,7 +743,7 @@
     var cps = S.campaigns.filter(function (c) { return c.brandId === b.id; });
     var igUrl = b.handle ? D.socialUrl("instagram", b.handle) : "";
     var h = '<div class="page-head"><div><h1>' + avatar(b, "logo", "xl") + esc(b.name) + sampleBadge(b) + "</h1><p>" + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + " · " + D.STAGE_LABEL[b.stage] +
-      (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + (igUrl ? '<div class="row">' + extLink(igUrl, "@" + esc(String(b.handle).replace(/^@/, ""))) + "</div>" : "") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Build proposal</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
+      (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + socialBtns(b, false, "brand") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Build proposal</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
     h += '<div class="grid g2">';
     /* contacts */
     h += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Contacts</h2><button class="btn sm no-print" data-act="contact-new" data-id="' + esc(b.id) + '">Add contact</button></div>' +
@@ -792,13 +795,13 @@
     openModal('<h2>' + (c.id ? "Edit contact" : "Add contact") + '</h2><form id="contact-form" data-id="' + esc(b.id) + '" data-cid="' + esc(c.id || "") + '" novalidate><div id="form-errs"></div><div class="fgrid">' +
       '<div class="field"><label class="f" for="ct-n">Name *</label><input type="text" id="ct-n" name="name" value="' + esc(c.name) + '"></div><div class="field"><label class="f" for="ct-r">Role</label><input type="text" id="ct-r" name="role" value="' + esc(c.role) + '" placeholder="Owner, GM, marketing"></div>' +
       '<div class="field"><label class="f" for="ct-p">WhatsApp or phone</label><input type="text" id="ct-p" name="phone" value="' + esc(c.phone) + '" inputmode="tel"></div><div class="field"><label class="f" for="ct-e">Email</label><input type="email" id="ct-e" name="email" value="' + esc(c.email) + '"></div>' +
-      '<div class="field"><label class="f" for="ct-h">Instagram handle</label><input type="text" id="ct-h" name="handle" value="' + esc(c.handle) + '"></div><div class="field"><label class="f" for="ct-s">Where you found this contact</label><input type="text" id="ct-s" name="source" value="' + esc(c.source) + '" placeholder="Brand bio, website, referral"></div></div>' +
+      '<div class="field"><label class="f" for="ct-h">Instagram handle</label><input type="text" id="ct-h" name="handle" value="' + esc(c.handle) + '"></div><div class="field"><label class="f" for="ct-li">LinkedIn (profile link or name)</label><input type="text" id="ct-li" name="linkedin" value="' + esc(c.linkedin) + '" placeholder="linkedin.com/in/name"></div><div class="field"><label class="f" for="ct-s">Where you found this contact</label><input type="text" id="ct-s" name="source" value="' + esc(c.source) + '" placeholder="Brand bio, website, referral"></div></div>' +
       '<div class="checks"><label class="check"><input type="checkbox" name="primary"' + (c.primary ? " checked" : "") + '> Decision-maker (main contact)</label><label class="check"><input type="checkbox" name="optOut"' + (c.optOut ? " checked" : "") + '> Asked not to be contacted</label></div>' +
       '<div class="foot">' + (c.id ? '<button type="button" class="btn danger ghost" data-act="contact-del" data-id="' + esc(b.id) + '" data-cid="' + esc(c.id) + '">Remove</button>' : "") + '<button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save contact</button></div></form>');
   }
   function submitContact(f) {
     var b = byId(S.brands, f.getAttribute("data-id")), fd = new FormData(f), cid = f.getAttribute("data-cid"); if (!b) return;
-    var o = { name: String(fd.get("name") || "").trim(), role: String(fd.get("role") || "").trim(), phone: String(fd.get("phone") || "").trim(), email: String(fd.get("email") || "").trim(), handle: String(fd.get("handle") || "").replace(/^@/, "").trim(), source: String(fd.get("source") || "").trim(), primary: fd.get("primary") === "on", optOut: fd.get("optOut") === "on" };
+    var o = { name: String(fd.get("name") || "").trim(), role: String(fd.get("role") || "").trim(), phone: String(fd.get("phone") || "").trim(), email: String(fd.get("email") || "").trim(), handle: String(fd.get("handle") || "").replace(/^@/, "").trim(), linkedin: String(fd.get("linkedin") || "").trim(), source: String(fd.get("source") || "").trim(), primary: fd.get("primary") === "on", optOut: fd.get("optOut") === "on" };
     var errs = []; if (!o.name) errs.push("Name is required."); if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) errs.push("Email looks invalid.");
     if (errs.length) return showErrs(errs);
     b.contacts = b.contacts || [];
@@ -998,7 +1001,7 @@
     if (!items.length) { el.innerHTML = '<div class="empty"><h3>No brands match these filters</h3></div>'; return; }
     el.innerHTML = '<div class="small muted" style="margin-bottom:8px">' + items.length + ' brand' + (items.length === 1 ? "" : "s") + '</div><div class="tablewrap"><table class="dbtable"><thead><tr><th>Brand</th><th>Decision-maker</th><th>Reach</th><th>Stage</th><th>Last touch</th><th>Checks</th></tr></thead><tbody>' + items.slice(0, n).map(function (x) {
       var b = x.b, p = D.primaryContact(b), extra = (b.contacts || []).length - 1;
-      return "<tr><td><div class=\"who\">" + avatar(b, "logo", "sm") + '<div><a href="#/brand/' + esc(b.id) + '"><b>' + esc(b.name) + "</b></a>" + sampleBadge(b) + '<div class="small muted">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div></div></div></td>" +
+      return "<tr><td><div class=\"who\">" + avatar(b, "logo", "sm") + '<div><a href="#/brand/' + esc(b.id) + '"><b>' + esc(b.name) + "</b></a>" + sampleBadge(b) + '<div class="small muted">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") + "</div></div></td>" +
         "<td>" + (p.name ? "<b>" + esc(p.name) + "</b>" + (p.role ? '<div class="small muted">' + esc(p.role) + "</div>" : "") + (extra > 0 ? '<div class="small muted">+' + extra + " more</div>" : "") : '<span class="muted small">Not added</span>') + "</td>" +
         '<td><div class="small">' + [p.phone, p.email].filter(Boolean).map(esc).join("<br>") + '</div><div class="row no-print" style="gap:4px;margin-top:4px">' + (p.optOut || b.doNotContact ? "" : contactLinks(p.name || p.phone || p.email || p.handle ? p : { handle: b.handle })) + "</div></td>" +
         "<td>" + D.STAGE_LABEL[b.stage] + "</td><td>" + (b.lastTouch ? relDay(b.lastTouch) : '<span class="muted">-</span>') + "</td>" +
@@ -1010,7 +1013,7 @@
     var t = e.target.closest("[data-act]"); if (!t || !S) return;
     var act = t.getAttribute("data-act");
     if (act === "bdb-more") { e.preventDefault(); ui.brands.n += 100; renderBrandList(); }
-    else if (act === "brand-template") { e.preventDefault(); var ex = { name: "Lakeview Cafe", handle: "lakeviewcafe", category: "cafe", city: "Jabalpur", stage: "lead", trigger: "new outlet opening next month", dm_name: "Rohit Sen", dm_role: "Owner", dm_phone: "9876543210", dm_email: "rohit@example.com", dm_handle: "", dm_source: "Brand bio", contact2_name: "Neha", contact2_role: "Social media", contact2_phone: "", contact2_email: "", contact2_handle: "", do_not_contact: "", last_touch: "", notes: "Example row, delete it" }; download("brands-template.csv", D.toCSV([ex], D.BRAND_COLS), "text/csv"); }
+    else if (act === "brand-template") { e.preventDefault(); var ex = { name: "Lakeview Cafe", handle: "lakeviewcafe", youtube: "", facebook: "lakeviewcafe", linkedin: "lakeview-cafe", x: "", website: "https://lakeview.example", category: "cafe", city: "Jabalpur", stage: "lead", trigger: "new outlet opening next month", dm_name: "Rohit Sen", dm_role: "Owner", dm_phone: "9876543210", dm_email: "rohit@example.com", dm_handle: "", dm_linkedin: "rohit-sen", dm_source: "Brand bio", contact2_name: "Neha", contact2_role: "Social media", contact2_phone: "", contact2_email: "", contact2_handle: "", contact2_linkedin: "", do_not_contact: "", last_touch: "", notes: "Example row, delete it" }; download("brands-template.csv", D.toCSV([ex], D.BRAND_COLS), "text/csv"); }
   });
   document.addEventListener("change", function (e) {
     var t = e.target; if (!S || !t.getAttribute) return;

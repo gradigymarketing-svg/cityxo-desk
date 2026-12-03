@@ -419,7 +419,7 @@
     { key: "website", label: "Website", short: "Web", hosts: null, base: "" }
   ];
   // Returns a safe https URL for a pasted link or a bare handle, or "" when it can't be trusted.
-  function socialUrl(key, value) {
+  function socialUrl(key, value, kind) {
     var def = SOCIALS.filter(function (d) { return d.key === key; })[0]; var v = String(value == null ? "" : value).trim();
     if (!def || !v) return "";
     if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^https?:\/\//i.test(v)) return "";   // javascript:, data: etc.
@@ -433,14 +433,15 @@
       u.protocol = "https:"; return u.href;
     }
     var h = v.replace(/^@/, "");
-    if (!def.base || !/^[A-Za-z0-9._-]{1,60}$/.test(h)) return "";
-    return def.base + h;
+    var base = kind === "brand" && key === "linkedin" ? "https://www.linkedin.com/company/" : def.base;
+    if (!base || !/^[A-Za-z0-9._-]{1,60}$/.test(h)) return "";
+    return base + h;
   }
-  function socialLinks(c) {
+  function socialLinks(c, kind) {
     var out = []; if (!c) return out;
     SOCIALS.forEach(function (d) {
       var raw = d.key === "instagram" ? c.handle : (c.social || {})[d.key];
-      var url = socialUrl(d.key, raw); if (url) out.push({ key: d.key, label: d.label, short: d.short, url: url });
+      var url = socialUrl(d.key, raw, kind); if (url) out.push({ key: d.key, label: d.label, short: d.short, url: url });
     });
     return out;
   }
@@ -1003,8 +1004,8 @@
 
   function contactFromRow(r, pre, primary) {
     var g = function (k) { return String(r[pre + k] == null ? "" : r[pre + k]).trim(); };
-    var c = { id: uid("ct"), name: g("name"), role: g("role"), phone: g("phone"), email: g("email"), handle: g("handle").replace(/^@/, ""), source: g("source"), primary: !!primary, optOut: /^(1|yes|true|y)$/i.test(g("optout")) };
-    return c.name || c.phone || c.email || c.handle ? c : null;
+    var c = { id: uid("ct"), name: g("name"), role: g("role"), phone: g("phone"), email: g("email"), handle: g("handle").replace(/^@/, ""), linkedin: g("linkedin"), source: g("source"), primary: !!primary, optOut: /^(1|yes|true|y)$/i.test(g("optout")) };
+    return c.name || c.phone || c.email || c.handle || c.linkedin ? c : null;
   }
   function brandFromRow(r) {
     var sig = {};
@@ -1018,6 +1019,7 @@
       category: lc(r.category) || "other", city: r.city || "", languages: splitList(r.languages),
       budgetBand: r.budget_band || r.budget || "unknown",
       contact: { name: p.name || "", email: p.email || "", phone: p.phone || "" }, contacts: contacts,
+      social: { youtube: r.youtube || "", facebook: r.facebook || "", linkedin: r.linkedin || "", x: r.x || r.twitter || "", website: r.website || "" },
       trigger: r.trigger || r.why_now || "", doNotContact: /^(1|yes|true|y)$/i.test(String(r.do_not_contact || "")),
       touches: [], onboarding: {}, brief: {},
       signals: sig, signalDate: r.signal_date || todayISO(), stage: STAGES.indexOf(lc(r.stage)) >= 0 ? lc(r.stage) : "lead",
@@ -1038,10 +1040,11 @@
   function mergeBrandRow(ex, inc) {
     ["handle", "city", "trigger", "notes"].forEach(function (k) { if (!ex[k] && inc[k]) ex[k] = inc[k]; });
     if ((!ex.category || ex.category === "other") && inc.category) ex.category = inc.category;
+    ex.social = ex.social || {}; ["youtube", "facebook", "linkedin", "x", "website"].forEach(function (k) { if (!ex.social[k] && inc.social && inc.social[k]) ex.social[k] = inc.social[k]; });
     ex.contacts = ex.contacts || []; var added = 0;
     (inc.contacts || []).forEach(function (c) {
       var m = ex.contacts.filter(function (x) { return sameContact(x, c); })[0];
-      if (m) { ["role", "phone", "email", "handle", "source"].forEach(function (k) { if (!m[k] && c[k]) m[k] = c[k]; }); return; }
+      if (m) { ["role", "phone", "email", "handle", "linkedin", "source"].forEach(function (k) { if (!m[k] && c[k]) m[k] = c[k]; }); return; }
       c.primary = false; ex.contacts.push(c); added++;
     });
     if (ex.contacts.length && !ex.contacts.some(function (x) { return x.primary; })) ex.contacts[0].primary = true;
@@ -1057,12 +1060,13 @@
     if ((all || []).some(function (o) { return o !== b && sameBrand(o, b); })) out.push("dup");
     return out;
   }
-  var BRAND_COLS = ["name", "handle", "category", "city", "stage", "trigger", "dm_name", "dm_role", "dm_phone", "dm_email", "dm_handle", "dm_source", "contact2_name", "contact2_role", "contact2_phone", "contact2_email", "contact2_handle", "do_not_contact", "last_touch", "notes"];
+  var BRAND_COLS = ["name", "handle", "youtube", "facebook", "linkedin", "x", "website", "category", "city", "stage", "trigger", "dm_name", "dm_role", "dm_phone", "dm_email", "dm_handle", "dm_linkedin", "dm_source", "contact2_name", "contact2_role", "contact2_phone", "contact2_email", "contact2_handle", "contact2_linkedin", "do_not_contact", "last_touch", "notes"];
   function brandsToRows(brands) {
     return (brands || []).map(function (b) {
       var cs = b.contacts || [], p = primaryContact(b), o = cs.filter(function (c) { return c !== p; })[0] || {};
-      return { name: b.name, handle: b.handle, category: b.category, city: b.city, stage: b.stage, trigger: b.trigger || "", dm_name: p.name || "", dm_role: p.role || "", dm_phone: p.phone || "", dm_email: p.email || "", dm_handle: p.handle || "", dm_source: p.source || "",
-        contact2_name: o.name || "", contact2_role: o.role || "", contact2_phone: o.phone || "", contact2_email: o.email || "", contact2_handle: o.handle || "", do_not_contact: b.doNotContact ? "yes" : "", last_touch: b.lastTouch || "", notes: b.notes || "" };
+      var sc = b.social || {};
+      return { name: b.name, handle: b.handle, youtube: sc.youtube || "", facebook: sc.facebook || "", linkedin: sc.linkedin || "", x: sc.x || "", website: sc.website || "", category: b.category, city: b.city, stage: b.stage, trigger: b.trigger || "", dm_name: p.name || "", dm_role: p.role || "", dm_phone: p.phone || "", dm_email: p.email || "", dm_handle: p.handle || "", dm_linkedin: p.linkedin || "", dm_source: p.source || "",
+        contact2_name: o.name || "", contact2_role: o.role || "", contact2_phone: o.phone || "", contact2_email: o.email || "", contact2_handle: o.handle || "", contact2_linkedin: o.linkedin || "", do_not_contact: b.doNotContact ? "yes" : "", last_touch: b.lastTouch || "", notes: b.notes || "" };
     });
   }
 
