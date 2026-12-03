@@ -34,7 +34,13 @@
     realestate: ["lifestyle", "finance", "home", "travel"],
     retail: ["lifestyle", "fashion", "food", "home"],
     travel: ["travel", "lifestyle", "adventure", "food"],
-    wedding: ["wedding", "fashion", "lifestyle", "beauty"],
+    wedding: ["wedding", "bridal", "fashion", "lifestyle", "beauty"],
+    salon: ["beauty", "skincare", "fashion", "lifestyle", "bridal"],
+    jewellery: ["fashion", "wedding", "bridal", "luxury", "lifestyle"],
+    clinic: ["health", "wellness", "skincare", "parenting", "lifestyle"],
+    auto: ["auto", "tech", "lifestyle", "travel"],
+    furniture: ["home", "lifestyle", "decor"],
+    events: ["lifestyle", "nightlife", "music", "food", "city page"],
     other: []
   };
 
@@ -675,6 +681,8 @@
       if (x.posted && !x.disclosureOk) out.push({ id: id, level: "bad", text: "Posted but disclosure not checked" });
       if (x.approved && !x.balancePaid && num(x.fee) > 0) out.push({ id: id, level: "warn", text: "Approved but balance not paid" });
       if (!x.usage || x.usage === "none") out.push({ id: id, level: "warn", text: "Usage rights not agreed" });
+      if (num(x.barterValue) > 0 && !String(x.barterItem || "").trim()) out.push({ id: id, level: "warn", text: "Barter value entered but no description of what is given (stay, meal, product)" });
+      if (String(x.barterItem || "").trim() && !num(x.barterValue)) out.push({ id: id, level: "warn", text: "Barter given but no rupee value; add one so the real cost is tracked" });
       if (x.usage && x.usage !== "none" && x.usage !== "organic" && x.usageEnd && x.usageEnd < today) out.push({ id: id, level: "bad", text: "Usage rights ended " + x.usageEnd + "; stop reusing the content" });
       else if (x.usageEnd && x.usageEnd >= today && daysBetween(today, x.usageEnd) <= 30) out.push({ id: id, level: "warn", text: "Usage rights end " + x.usageEnd });
       if (x.usage === "paid" && !String(x.adCode || "").trim()) out.push({ id: id, level: "warn", text: "Paid ads agreed but no partnership ad code saved" });
@@ -683,13 +691,13 @@
     return out;
   }
   function dealTotals(cp) {
-    var d = cp.deals || {}, fee = 0, paid = 0, codeUses = 0;
+    var d = cp.deals || {}, fee = 0, paid = 0, codeUses = 0, barter = 0;
     (cp.creatorIds || []).forEach(function (id) {
-      var x = d[id] || {}, f = num(x.fee);
+      var x = d[id] || {}, f = num(x.fee); barter += num(x.barterValue);
       fee += f; if (x.advancePaid) paid += f / 2; if (x.balancePaid) paid += f / 2;
       codeUses += num(x.codeUses);
     });
-    return { fee: fee, paid: Math.round(paid), due: Math.round(fee - paid), codeUses: codeUses };
+    return { fee: fee, paid: Math.round(paid), due: Math.round(fee - paid), codeUses: codeUses, barter: barter };
   }
   /* Execution: stages, deadlines, tracking kit, payout, results checks, backups. */
   var DEAL_STAGES = [["briefed", "Briefed"], ["draft", "Draft in"], ["changes", "Changes asked"], ["approved", "Approved"], ["posted", "Posted"]];
@@ -1183,6 +1191,13 @@
       if (String(t.lastTouch || "") > String(m.lastTouch || "")) { m.lastTouch = t.lastTouch; changed = true; }
       var nn = mergeNotes(m.notes, t.notes); if (nn !== (m.notes || "")) { m.notes = nn; changed = true; }
       var h = unionLog(m.history, t.history, function (x) { return x.date + "|" + x.type + "|" + x.note; }); if (h.length !== (m.history || []).length) { m.history = h; changed = true; }
+      // contacts, outreach touches, onboarding, brief, trigger, socials
+      var ckey = function (c) { return lc((c && c.email) || "") || String((c && c.phone) || "").replace(/\D/g, "") || lc((c && c.name) || ""); };
+      m.contacts = m.contacts || []; (t.contacts || []).forEach(function (c) { var k = ckey(c); if (k && !m.contacts.some(function (x) { return ckey(x) === k; })) { m.contacts.push(JSON.parse(JSON.stringify(c))); changed = true; } else if (k) { var mine = m.contacts.filter(function (x) { return ckey(x) === k; })[0]; if (c.optOut && !mine.optOut) { mine.optOut = true; changed = true; } } });
+      m.touches = m.touches || []; (t.touches || []).forEach(function (x) { var k = x.id || JSON.stringify(x); if (!m.touches.some(function (y) { return (y.id || JSON.stringify(y)) === k; })) { m.touches.push(JSON.parse(JSON.stringify(x))); changed = true; } });
+      ["onboarding", "brief", "social"].forEach(function (f) { m[f] = m[f] || {}; Object.keys(t[f] || {}).forEach(function (k) { if (blankV(m[f][k]) && !blankV(t[f][k])) { m[f][k] = t[f][k]; changed = true; } }); });
+      if (!m.trigger && t.trigger) { m.trigger = t.trigger; changed = true; }
+      if (t.doNotContact === true && m.doNotContact !== true) { m.doNotContact = true; changed = true; }
       if (changed) stats.combined++;
     });
     (theirs.campaigns || []).forEach(function (t) {
@@ -1191,8 +1206,17 @@
       var tcr = (t.creatorIds || []).map(function (id) { return cmap[id] || id; });
       if (!m) { var cp = JSON.parse(JSON.stringify(t)); cp.brandId = tb; cp.creatorIds = tcr; out.campaigns.push(cp); stats.addedCampaigns++; return; }
       m.creatorIds = (m.creatorIds || []).concat(tcr).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
+      m.deals = m.deals || {}; Object.keys(t.deals || {}).forEach(function (id) { var mid = cmap[id] || id; if (!m.deals[mid]) m.deals[mid] = JSON.parse(JSON.stringify(t.deals[id])); });
+      m.postLinks = (m.postLinks || []).concat((t.postLinks || []).filter(function (u) { return (m.postLinks || []).indexOf(u) < 0; }));
       m.results = m.results || {};
       Object.keys(t.results || {}).forEach(function (f) { pick("campaign", m, m.title, "results." + f, m.results[f], t.results[f], function (v) { m.results[f] = v; }); });
+    });
+    out.proposals = out.proposals || []; stats.addedProposals = 0;
+    var rank = { draft: 0, sent: 1, lost: 2, won: 3 };
+    (theirs.proposals || []).forEach(function (t) {
+      var m = out.proposals.filter(function (x) { return x.id === t.id; })[0];
+      if (!m) { var p = JSON.parse(JSON.stringify(t)); p.brandId = bmap[t.brandId] || t.brandId; p.shortlistIds = (t.shortlistIds || []).map(function (id) { return cmap[id] || id; }); out.proposals.push(p); stats.addedProposals++; return; }
+      if ((rank[t.status] || 0) > (rank[m.status] || 0)) { m.status = t.status; if (t.lostReason && !m.lostReason) m.lostReason = t.lostReason; if (t.sentOn && !m.sentOn) m.sentOn = t.sentOn; if (t.campaignId && !m.campaignId) m.campaignId = t.campaignId; stats.combined++; }
     });
     ["name", "owner", "email", "city"].forEach(function (f) { if (!out.agency[f] && theirs.agency && theirs.agency[f]) out.agency[f] = theirs.agency[f]; });
     return { merged: out, conflicts: conflicts, stats: stats };
