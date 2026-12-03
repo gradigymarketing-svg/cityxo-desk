@@ -269,6 +269,20 @@
   function loadSampleBtn() { return '<button class="btn primary" data-act="load-sample">Load sample data</button>'; }
 
   /* ---------------------------------------------------------------- dashboard */
+
+  function dashCalendar() {
+    var t = today(), data = calData();
+    var next = D.calendarItems(data, t, D.addDays(t, 7), { today: t }).filter(function (i) { return !i.done; });
+    var late = D.calendarItems(data, D.addDays(t, -30), D.addDays(t, -1), { today: t, kinds: ["visit", "deadline", "pay"] }).filter(function (i) { return !i.done && i.level === "bad"; });
+    function row(i) {
+      var cls = "cal-chip k-" + i.kind + (i.kind === "event" ? " t-" + i.etype : "") + (i.level === "bad" ? " late" : ""), pre = i.kind === "event" && i.etype === "live" ? "LIVE " : i.kind === "festival" ? "* " : "";
+      return '<div class="cal-row"><span class="small muted" style="min-width:92px">' + esc(i.date === t ? "Today" : relDay(i.date)) + (i.time ? " " + esc(i.time) : "") + '</span><a class="' + cls + '" href="' + (i.cid ? "#/campaign/" + esc(i.cid) : "#/calendar") + '">' + pre + esc(i.label) + "</a>" + (i.sub ? '<span class="small muted">' + esc(i.sub) + "</span>" : "") + "</div>";
+    }
+    var h = '<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Next 7 days</h2><a class="btn sm no-print" href="#/calendar">Open calendar</a></div>';
+    if (late.length) h += '<h3 style="margin:12px 0 4px" class="due">Overdue (' + late.length + ")</h3>" + late.slice(0, 6).map(row).join("") + (late.length > 6 ? '<p class="small muted">And ' + (late.length - 6) + ' more in the calendar.</p>' : "");
+    h += next.length ? (late.length ? '<h3 style="margin:12px 0 4px">Coming up</h3>' : "") + next.slice(0, 10).map(row).join("") + (next.length > 10 ? '<p class="small muted">And ' + (next.length - 10) + ' more in the calendar.</p>' : "") : (late.length ? "" : '<p class="muted">Nothing planned for the next 7 days. Add an event or a live in the calendar.</p>');
+    return h + "</div>";
+  }
   function viewDashboard() {
     var t = today();
     var pri = S.brands.filter(function (b) { return b.stage === "lead"; }).map(function (b) { return { b: b, p: D.leadPriority(b, S.creators, t) }; })
@@ -304,6 +318,7 @@
       var p = D.checklistProgress(c);
       return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><div class="who">' + avatar(c, "photo", "sm") + '<a href="#/creator/' + esc(c.id) + '"><b>' + esc(c.name) + '</b></a></div><span class="small muted">' + p.done + "/" + p.total + '</span></div><div class="progress"><i style="width:' + p.pct + '%"></i></div></div>';
     }).join("") : '<p class="muted">Every creator has a complete checklist.</p>') + "</div></div>";
+    h += dashCalendar();
     h += dashboardExtras();
     return h;
   }
