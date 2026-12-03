@@ -223,7 +223,7 @@
     side.style.display = ""; $("#app").style.display = ""; main.style.padding = ""; main.style.maxWidth = "";
     S.brands.forEach(migrateBrand);
     var due = D.followUpsDue(S.brands, today()).length;
-    side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div><div class="ws-switch">' + esc(S.agency.name || "Your agency") + '</div><nav class="nav">' + NAV.map(function (n) {
+    side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div>' + (S.agency.name ? '<div class="ws-switch" title="' + esc(S.agency.name) + '">' + esc(S.agency.name) + '</div>' : '<a class="ws-switch" href="#/data" style="display:block;color:#b4f0d5">Set your agency name</a>') + '<nav class="nav">' + NAV.map(function (n) {
       var on = r.name === n[0] || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";

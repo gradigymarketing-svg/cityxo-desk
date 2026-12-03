@@ -184,7 +184,7 @@ h1{font-size:28px;letter-spacing:-.8px;font-weight:760}
 .logo{padding:0 12px 30px;font-size:22px;letter-spacing:-.7px;font-weight:760}
 .logo i{width:32px;height:32px;border-radius:10px;background:#b4f0d5;color:#075e4e;font-size:22px;font-weight:900}
 .ws-label{font-size:10px;letter-spacing:1.2px;font-weight:750;color:#8fa79d;padding:0 12px 9px}
-.ws-switch{border:1px solid #29443a;border-radius:10px;padding:11px 12px;margin-bottom:22px;font-weight:600;color:#edf7f1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-switch{border:1px solid #29443a;border-radius:10px;padding:11px 12px;margin-bottom:22px;font-weight:600;color:#edf7f1;line-height:1.3;overflow-wrap:anywhere;flex:0 0 auto;max-height:none}
 .nav{display:grid;gap:5px}
 .nav a{padding:11px 12px;min-height:42px;color:#c5d4cd;font-weight:550;border-radius:10px}
 .nav a:hover{background:#1c4236;color:#fff}
@@ -279,3 +279,8 @@ label.filebtn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
   body:not(.printing) #cp-report-card{display:none}
 }
 .dbtable td .row{flex-wrap:wrap}
+
+.sidebar>*{flex-shrink:0}
+.user-chip>div{min-width:0}.user-chip b,.user-chip small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-bottom{grid-template-columns:minmax(0,1fr);min-width:0}.user-chip{min-width:0}.user-chip .av{flex:0 0 auto}
+.sidebar{overflow-y:auto}.ws-switch{margin-bottom:14px}
