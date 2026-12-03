@@ -243,7 +243,7 @@
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, proposals: viewProposals, proposal: viewProposal, brand: viewBrand, data: viewData, admin: viewAdmin };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, proposals: viewProposals, proposal: viewProposal, statsfill: viewStatsFill, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
     var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "CityXO Desk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · CityXO Desk") + "</div>$2");
@@ -525,10 +525,25 @@
   }
 
   /* ---------------------------------------------------------------- creators */
+
+  /* quick entry for creators who still have no follower / views / engagement numbers */
+  function viewStatsFill() {
+    var all = S.creators.filter(function (c) { return !c.minor; });
+    var need = all.filter(function (c) { return !D.hasStats(c); });
+    var shown = need.slice(0, 25);
+    var h = '<div class="page-head"><div><h1>Fill missing stats</h1><p>' + (all.length - need.length) + " of " + all.length + ' creators have stats. Open each Instagram profile, copy the followers, average reel views and average likes + comments, and type them in. Proposals, rate checks and matching depend on these numbers. Minors are left out on purpose.</p></div><div class="row no-print"><a class="btn" href="#/creators">Back to creators</a></div></div>';
+    if (!need.length) return h + '<div class="empty"><h3>All creators have stats</h3><p>Nothing left to fill in.</p></div>';
+    function fld(c, k, label, val) { return '<div class="field"><label class="f" for="sf-' + esc(c.id) + "-" + k + '">' + label + '</label><input type="number" min="0" id="sf-' + esc(c.id) + "-" + k + '" name="sf:' + esc(c.id) + ":" + k + '" value="' + esc(val || "") + '" inputmode="numeric"></div>'; }
+    h += '<form id="sf-form" class="stack">' + shown.map(function (c) {
+      return '<div class="card"><div class="who">' + avatar(c, "photo", "sm") + "<b>" + esc(c.name) + "</b> <span class='muted small'>" + esc([c.city, c.handle ? "@" + c.handle : ""].filter(Boolean).join(" · ")) + "</span> " + (c.handle ? extLink(D.socialUrl("instagram", c.handle), "Open Instagram") : "") + "</div>" +
+        '<div class="fgrid four">' + fld(c, "followers", "Followers", c.followers) + fld(c, "avgViews", "Avg reel views", c.avgViews) + fld(c, "avgEngagements", "Avg likes + comments", c.avgEngagements) + fld(c, "rateReel", "Reel rate (INR, optional)", c.rateReel) + "</div></div>";
+    }).join("") + '<div class="row"><button class="btn primary" type="submit">Save these</button><span class="muted small">' + (need.length > shown.length ? "Showing " + shown.length + " of " + need.length + " still to do. Save, and the next ones appear." : need.length + " left.") + " Rows you leave blank stay as they are.</span></div></form>";
+    return h;
+  }
   function viewCreators() {
     var link = location.origin && location.origin !== "null" && S.keys ? location.origin + location.pathname + "#/join?k=" + V.pubToParam(S.keys.pub) + (S.agency.name ? "&a=" + encodeURIComponent(S.agency.name) : "") : "";
     return '<div class="page-head"><div><h1>Creators</h1><p>Your roster. Send the join link to a creator, they fill the form and send back a code, and you paste it here. No accounts, no server.</p></div>' +
-      '<div class="row no-print"><button class="btn" data-act="import-cityxo">Import CITY XO export</button><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
+      '<div class="row no-print"><a class="btn" href="#/statsfill">Fill missing stats (' + S.creators.filter(function (c) { return !c.minor && !D.hasStats(c); }).length + ')</a><button class="btn" data-act="import-cityxo">Import CITY XO export</button><button class="btn" data-act="import-creators">Import CSV</button><button class="btn" data-act="export-creators">Export CSV</button><button class="btn primary" data-act="creator-new">Add creator</button></div></div>' +
       '<div class="card no-print" style="margin-bottom:16px"><h2>Onboard a creator</h2><div class="split"><div><label class="f">1. Send this link</label>' + (link ? '<div class="row"><input type="text" readonly value="' + esc(link) + '" id="join-link" aria-label="Join link"><button class="btn" data-act="copy-join">Copy</button></div>' : '<p class="small muted">Open CityXO Desk from its web address (GitHub Pages) to get a shareable join link.</p>') +
       '<div class="hint">The creator fills a form on their phone and gets an encrypted code that only your workspace can open.</div></div><div><label class="f" for="join-code">2. Paste the code they send back</label><div class="row"><input type="text" id="join-code" placeholder="DD1...."><button class="btn primary" data-act="import-code">Add to roster</button></div></div></div></div>' +
       crToolbar() +
@@ -1576,6 +1591,15 @@
     if (f.id === "join-form") { handleJoinSubmit(f); return; }
     if (!S) return;
     if (f.id === "change-pass-form") { handleChangePass(f); return; }
+    if (f.id === "sf-form") {
+      var fd = new FormData(f), n = 0;
+      S.creators.forEach(function (c) {
+        var touched = false;
+        ["followers", "avgViews", "avgEngagements", "rateReel"].forEach(function (k) { var v = D.num(fd.get("sf:" + c.id + ":" + k)); if (v > 0 && v !== c[k]) { c[k] = v; touched = true; } });
+        if (touched) { n++; c.notes = String(c.notes || "").replace(/\s*Followers, views and rates not provided yet\./, ""); }
+      });
+      save(); logEvent("edit", "Filled stats for " + n + " creators"); toast("Saved stats for " + n + " creators"); render(); return;
+    }
     if (f.id === "restore-form") { handleRestore(f); return; }
     if (f.id === "merge-open-form") { handleMergeOpen(f); return; }
     if (f.id === "merge-apply-form") { handleMergeApply(f); return; }
