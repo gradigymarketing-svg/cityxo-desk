@@ -714,6 +714,16 @@
     });
     return out;
   }
+  /* Matches a logo file name (giva.png, "Third Wave Coffee.jpg") to one brand. Returns the brand, or null when there is no match or more than one. */
+  function matchLogoFile(fileName, brands) {
+    var norm = function (x) { return String(x || "").toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]/g, ""); };
+    var f = norm(String(fileName || "").replace(/\.[a-z0-9]+$/i, "")); if (f.length < 2) return null;
+    var exact = brands.filter(function (b) { return norm(b.name) === f || norm(b.handle) === f; });
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+    if (f.length < 4) return null;
+    var pre = brands.filter(function (b) { return norm(b.name).indexOf(f) === 0; });
+    return pre.length === 1 ? pre[0] : null;
+  }
   function slugify(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
   /* One link and one code per creator, with the attribution rules stated up front. */
   function trackingKit(cp, creator, x) {
@@ -1120,7 +1130,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });

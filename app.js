@@ -984,13 +984,13 @@
     cities.sort();
     var withDm = S.brands.filter(function (b) { return (b.contacts || []).some(function (c) { return c.name; }); }).length;
     var h = '<div class="page-head"><div><h1>Brand Database</h1><p>Every brand you track, with its decision-makers and how to reach them. ' + withDm + " of " + S.brands.length + ' brands have a named decision-maker.</p></div>' +
-      '<div class="row no-print"><button class="btn" data-act="import-brands">Import CSV</button><button class="btn" data-act="export-brands">Export CSV</button><button class="btn primary" data-act="brand-new">Add brand</button></div></div>';
+      '<div class="row no-print"><button class="btn" data-act="import-brands">Import CSV</button><button class="btn" data-act="bulk-logos" title="Pick many image files named after the brands, like giva.png">Add logos in bulk</button><button class="btn" data-act="export-brands">Export CSV</button><button class="btn primary" data-act="brand-new">Add brand</button></div></div>';
     h += '<div class="toolbar no-print"><input type="search" id="bdb-q" placeholder="Search brand, person, role, phone or email" aria-label="Search brands" value="' + esc(f.q) + '">' +
       '<select data-change="bdb-f" data-k="cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (f.cat === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="city" aria-label="City"><option value="">All cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (D.lc(f.city) === D.lc(c) ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="stage" aria-label="Stage"><option value="">All stages</option>' + D.STAGES.map(function (c) { return '<option value="' + c + '"' + (f.stage === c ? " selected" : "") + ">" + D.STAGE_LABEL[c] + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="issue" aria-label="Data check"><option value="">All records</option>' + Object.keys(BDB_ISSUE).map(function (k) { return '<option value="' + k + '"' + (f.issue === k ? " selected" : "") + ">" + BDB_ISSUE[k] + "</option>"; }).join("") + "</select></div>";
-    h += '<div id="bdb-list"></div><input type="file" id="file-brands" accept=".csv,text/csv" hidden>';
+    h += '<div id="bdb-list"></div><input type="file" id="file-brands" accept=".csv,text/csv" hidden><input type="file" id="file-logos" accept="image/png,image/jpeg,image/webp" multiple hidden>';
     h += '<details class="card no-print" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">CSV format for import</summary><p class="small muted" style="margin-top:8px">Columns: ' + D.BRAND_COLS.join(", ") + '. Only <b>name</b> is required. <b>dm_*</b> is the decision-maker and <b>contact2_*</b> a second contact. Exports are plain text and not encrypted, so delete them after use. Importing a brand that already exists (same handle, or same name and city) adds new contacts and fills blanks without overwriting anything.</p><button class="btn sm" data-act="brand-template">Download a template</button></details>';
     return h;
   }
@@ -1286,6 +1286,7 @@
       case "import-creators": $("#file-creators").click(); break;
       case "import-cityxo": $("#file-cityxo").click(); break;
       case "import-brands": $("#file-brands").click(); break;
+      case "bulk-logos": $("#file-logos").click(); break;
       case "export-creators": download("creators.csv", creatorsCSV(S.creators), "text/csv"); logEvent("export", "Creators CSV (" + S.creators.length + " rows, not encrypted)"); save(); break;
       case "export-brands": logEvent("export", "Brands CSV (" + S.brands.length + " rows, not encrypted)"); save(); download("brands.csv", D.toCSV(D.brandsToRows(S.brands), D.BRAND_COLS), "text/csv"); break;
     }
@@ -1327,6 +1328,20 @@
     if (ch === "pitch-brand") { ui.pitch.brandId = t.value; ui.pitch.picks = null; ui.pitch.band = ""; render(); return; }
     if (ch === "pitch-band") { ui.pitch.band = t.value; ui.pitch.picks = null; render(); return; }
     if (ch === "check") { var c = byId(S.creators, t.getAttribute("data-id")); if (c) { c.checklist[t.getAttribute("data-key")] = t.checked; save(); render(); } return; }
+    if (t.id === "file-logos") {
+      var lf = Array.prototype.slice.call(t.files || []); t.value = ""; if (!lf.length) return;
+      var okN = 0, miss = [];
+      lf.reduce(function (pr, f) {
+        return pr.then(function () {
+          var b = D.matchLogoFile(f.name, S.brands); if (!b) { miss.push(f.name); return; }
+          return resizeImage(f, "logo").then(function (u) { b.logo = u; okN++; }).catch(function () { miss.push(f.name); });
+        });
+      }, Promise.resolve()).then(function () {
+        if (okN) { logEvent("import", "Brand logos added in bulk: " + okN); save(); render(); }
+        toast(okN + " logo" + (okN === 1 ? "" : "s") + " added" + (miss.length ? ". No single brand matched: " + miss.slice(0, 4).join(", ") + (miss.length > 4 ? " and " + (miss.length - 4) + " more" : "") : ""), !okN);
+      });
+      return;
+    }
     if (t.id === "file-creators" || t.id === "file-cityxo" || t.id === "file-brands" || t.id === "file-vault" || t.id === "file-merge") { importFile(t); return; }
   });
   document.addEventListener("input", function (e) {
