@@ -135,3 +135,7 @@ On each campaign, per creator:
 - **Results checks:** reminders 7 and 30 days after each post until you tick them off.
 
 Reminders show only while the app is open.
+
+## Proposals
+
+Proposals (sidebar) builds a brand-ready proposal from data already in the workspace: a decision summary with one KPI, audience, campaign proof with links to live posts (added on each campaign), creator network strength by category, city, tier and language, a scored shortlist with details still to confirm, deliverables, a dated timeline, up to three itemised budget scenarios, measurement, rights and terms, backups and a next step with a validity date. Print or save as PDF from the page. Status (draft, sent, won, lost) and the reason a proposal was lost are tracked for a win rate. Proposals are stored in the encrypted workspace and included in backups.

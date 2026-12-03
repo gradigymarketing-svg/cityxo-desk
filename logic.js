@@ -724,6 +724,103 @@
     var pre = brands.filter(function (b) { return norm(b.name).indexOf(f) === 0; });
     return pre.length === 1 ? pre[0] : null;
   }
+
+  /* ------------------------------------------------------------ proposals */
+  var TIERS = [["nano", "Nano (under 10K)"], ["micro", "Micro (10K-100K)"], ["mid", "Mid (100K-500K)"], ["hero", "Hero (500K+)"]];
+  function tierOf(followers) { var f = num(followers); if (!(f > 0)) return ""; return f < 10000 ? "nano" : f < 100000 ? "micro" : f < 500000 ? "mid" : "hero"; }
+  function safeHttp(u) { u = String(u || "").trim(); return /^https?:\/\/[^\s<>"']+$/i.test(u) ? u : ""; }
+  function hasStats(c) { return num(c.followers) > 0 && engagementRate(c) != null; }
+  /* How strong the creator network is, by category, city, tier and language. Counts people, so a creator with two niches appears in both. */
+  function networkRollup(creators, opts) {
+    opts = opts || {};
+    var list = (creators || []).filter(function (c) { return !c.sample || opts.includeSample !== false; });
+    var maps = { cat: {}, city: {}, lang: {}, tier: {} }, ers = [], verified = 0, onboarded = 0, followers = 0, inCity = 0, cityKey = lc(opts.city || "");
+    function bump(m, key, label) { if (!key) return; var k = lc(key); m[k] = m[k] || { key: label || key, count: 0 }; m[k].count++; }
+    list.forEach(function (c) {
+      var niches = (c.niche || []).filter(Boolean); if (!niches.length) niches = ["uncategorised"];
+      niches.forEach(function (n) { bump(maps.cat, n, titleCase(n)); });
+      if (c.city) bump(maps.city, String(c.city).trim(), titleCase(String(c.city).trim()));
+      (c.languages || []).forEach(function (l) { bump(maps.lang, l, titleCase(l)); });
+      var t = tierOf(c.followers); if (t) bump(maps.tier, t, t);
+      if (hasStats(c)) { verified++; ers.push(engagementRate(c)); }
+      if (c.status === "onboarded") onboarded++;
+      followers += num(c.followers);
+      if (cityKey && lc(c.city) === cityKey) inCity++;
+    });
+    function sorted(m) { return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.count - a.count || (a.key < b.key ? -1 : 1); }); }
+    return {
+      total: list.length, onboarded: onboarded, verified: verified, verifiedPct: list.length ? Math.round(verified / list.length * 100) : 0,
+      avgEr: ers.length ? ers.reduce(function (a, b) { return a + b; }, 0) / ers.length : null, followers: followers,
+      byCategory: sorted(maps.cat), byCity: sorted(maps.city), byLanguage: sorted(maps.lang),
+      byTier: TIERS.map(function (t) { return { key: t[0], label: t[1], count: (maps.tier[t[0]] || { count: 0 }).count }; }),
+      inCity: inCity, city: opts.city || ""
+    };
+  }
+  /* Things still to confirm before a creator's numbers go in front of a brand. */
+  function shortlistGates(c) {
+    var g = [];
+    if (!(num(c.followers) > 0)) g.push("followers");
+    if (engagementRate(c) == null) g.push("engagement");
+    if (!(num(c.rateReel) > 0)) g.push("Reel rate");
+    if (c.status && c.status !== "onboarded") g.push("not onboarded");
+    if (c.vet !== "proceed") g.push("not vetted");
+    if (!c.city) g.push("city");
+    return g;
+  }
+  var GATE_LABEL = { followers: "Followers to enter", engagement: "Engagement to enter", "Reel rate": "Reel rate to confirm", "not onboarded": "Consent to confirm", "not vetted": "Vetting to complete", city: "City to enter" };
+  function proposalScenario(sc, creators, agency) {
+    sc = sc || {}; var reels = num(sc.reels), stories = num(sc.stories), posts = num(sc.posts);
+    var fees = 0, missing = 0;
+    (creators || []).forEach(function (c) {
+      var r = num(c.rateReel), st = num(c.rateStory), po = num(c.ratePost);
+      if ((reels && !(r > 0)) || (stories && !(st > 0))) missing++;
+      fees += reels * r + stories * st + posts * po;
+    });
+    var production = num(sc.production), paid = num(sc.paid), rights = num(sc.rights), seeding = num(sc.seeding);
+    var feePct = sc.agencyFeePct != null && sc.agencyFeePct !== "" ? num(sc.agencyFeePct) : num(agency && agency.feePct);
+    var agencyFee = Math.round((fees + production) * feePct / 100);
+    var subtotal = fees + production + paid + rights + seeding + agencyFee;
+    var contingency = Math.round(subtotal * num(sc.contingencyPct) / 100);
+    var gst = Math.round((agencyFee + production) * num(sc.gstPct) / 100);
+    var lines = [
+      { key: "creators", label: "Creator fees", amount: fees }, { key: "production", label: "Production and editing", amount: production },
+      { key: "paid", label: "Paid amplification", amount: paid }, { key: "rights", label: "Usage rights", amount: rights },
+      { key: "seeding", label: "Seeding (product, meals or stays)", amount: seeding }, { key: "agency", label: "Agency fee (" + feePct + "%)", amount: agencyFee },
+      { key: "contingency", label: "Contingency (" + num(sc.contingencyPct) + "%)", amount: contingency }, { key: "gst", label: "GST on agency fee and production (" + num(sc.gstPct) + "%)", amount: gst }
+    ];
+    return { lines: lines, total: subtotal + contingency + gst, creatorFees: fees, missingRates: missing };
+  }
+  function proposalTimeline(startISO) {
+    if (!startISO) return [];
+    var steps = [["brief", "Brief and shortlist sent", 0, "Creators confirm availability"], ["approve", "Brand approves shortlist and scenario", 3, "Staged gate: verify before production spend"], ["dispatch", "Product, meals or stays dispatched", 5, ""],
+      ["draft", "First drafts due", 10, ""], ["signoff", "Brand approves drafts", 14, "Revisions included per terms"], ["live", "Content goes live", 18, ""], ["read14", "Day 14 read: revise or reallocate", 32, "14 days after go-live"], ["report35", "Day 35 report: scale, pause or redesign", 53, "35 days after go-live"]];
+    return steps.map(function (x) { return { key: x[0], label: x[1], date: addDays(startISO, x[2]), note: x[3] }; });
+  }
+  function proposalDefaults(brand, agency) {
+    return {
+      decision: "Approve the budget, creator shortlist and start date" + (brand && brand.name ? " for " + brand.name : ""), kpi: "", target: "", audience: "",
+      deliverables: "Each creator posts the agreed Reels and Stories on their own handle. You review every draft before it goes live.",
+      measurement: "Every creator gets their own tracked link or code. We check results 7 and 30 days after each post and report against one primary KPI. The attribution rule is fixed before anything is posted.",
+      terms: "Usage: organic posting on the creator's handle. Paid use or whitelisting is priced separately. Revisions: two rounds included. Payment terms: agreed in writing before booking. Disclosure: every post carries a clear paid-partnership label at the start. We cannot guarantee results.",
+      risk: "If a creator drops out or slips, a backup from the same city and category replaces them. You are told the same day.",
+      next: "Choose a scenario and confirm the start date by the validity date. We then verify creators and confirm rights before any production spend."
+    };
+  }
+  function proposalIssues(p, creators) {
+    var out = [];
+    if (!p.brandId) out.push("Choose the brand.");
+    if (!String(p.decision || "").trim()) out.push("State the decision you need from the brand.");
+    if (!String(p.kpi || "").trim() || !String(p.target || "").trim()) out.push("Set one primary KPI with a numeric target.");
+    if (!p.validUntil) out.push("Add a validity date so the brand has a deadline.");
+    if (!(p.shortlistIds || []).length) out.push("Pick at least one creator for the shortlist.");
+    if (!p.start) out.push("Add a start date to build the timeline.");
+    if (!(p.scenarios || []).length) out.push("Add at least one budget scenario.");
+    var sl = (creators || []).filter(function (c) { return (p.shortlistIds || []).indexOf(c.id) >= 0; });
+    var gated = sl.filter(function (c) { return shortlistGates(c).length; }).length;
+    if (gated) out.push(gated + " shortlisted creator" + (gated === 1 ? " has" : "s have") + " details still to confirm. They are marked in the proposal.");
+    (p.scenarios || []).forEach(function (sc) { var r = proposalScenario(sc, sl, {}); if (r.missingRates) out.push("Scenario \"" + (sc.name || "Untitled") + "\": " + r.missingRates + " creator" + (r.missingRates === 1 ? " has" : "s have") + " no rate for the chosen deliverables, so fees are understated."); });
+    return out;
+  }
   function slugify(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
   /* One link and one code per creator, with the attribution rules stated up front. */
   function trackingKit(cp, creator, x) {
@@ -1130,7 +1227,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });

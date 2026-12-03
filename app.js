@@ -77,11 +77,20 @@
 
   /* ---------------------------------------------------------------- state */
   var memoryOnly = false;
-  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
+  function blank() { return { v: 1, agency: { name: "", owner: "", email: "", city: "", feePct: 15 }, creators: [], brands: [], campaigns: [], proposals: [], keys: null, settings: { autoLockMin: 15 }, audit: [], meta: {} }; }
   function migrateBrand(x) {
       x.signals = x.signals || {}; x.contact = x.contact || {}; x.competitors = x.competitors || []; x.history = x.history || []; x.stage = D.STAGES.indexOf(x.stage) >= 0 ? x.stage : "lead";
       x.contacts = Array.isArray(x.contacts) ? x.contacts : []; x.touches = Array.isArray(x.touches) ? x.touches : []; x.onboarding = x.onboarding && typeof x.onboarding === "object" ? x.onboarding : {}; x.brief = x.brief && typeof x.brief === "object" ? x.brief : {}; x.trigger = x.trigger || ""; x.doNotContact = !!x.doNotContact;
       if (!x.contacts.length && (x.contact.name || x.contact.email || x.contact.phone)) x.contacts = [{ id: D.uid("ct"), name: x.contact.name || "", role: "", phone: x.contact.phone || "", email: x.contact.email || "", handle: "", source: "", primary: true, optOut: false }];
+  }
+  function migrateProposal(x) {
+    var d = D.proposalDefaults(null, null);
+    ["title", "brandId", "status", "lostReason", "validUntil", "start", "city", "createdAt"].forEach(function (k) { x[k] = typeof x[k] === "string" ? x[k] : ""; });
+    if (["draft", "sent", "won", "lost"].indexOf(x.status) < 0) x.status = "draft";
+    ["decision", "kpi", "target", "audience", "deliverables", "measurement", "terms", "risk", "next"].forEach(function (k) { x[k] = typeof x[k] === "string" ? x[k] : d[k] || ""; });
+    x.sections = x.sections && typeof x.sections === "object" ? x.sections : {};
+    x.caseIds = Array.isArray(x.caseIds) ? x.caseIds : []; x.shortlistIds = Array.isArray(x.shortlistIds) ? x.shortlistIds : [];
+    x.scenarios = Array.isArray(x.scenarios) ? x.scenarios : [];
   }
   function normalize(o) {
     var b = blank();
@@ -93,9 +102,11 @@
     b.creators = Array.isArray(o.creators) ? o.creators : [];
     b.brands = Array.isArray(o.brands) ? o.brands : [];
     b.campaigns = Array.isArray(o.campaigns) ? o.campaigns : [];
+    b.proposals = Array.isArray(o.proposals) ? o.proposals : [];
     b.brands.forEach(migrateBrand);
+    b.proposals.forEach(migrateProposal);
     b.creators.forEach(function (x) { x.checklist = x.checklist || {}; x.niche = x.niche || []; x.languages = x.languages || []; x.tags = x.tags || []; x.pastBrands = x.pastBrands || []; x.vet = x.vet || ""; x.availability = x.availability || ""; x.lastContact = x.lastContact || ""; x.log = x.log || []; });
-    b.campaigns.forEach(function (x) { x.results = x.results || {}; x.creatorIds = x.creatorIds || []; x.deals = x.deals && typeof x.deals === "object" ? x.deals : {}; x.headline = x.headline || "views"; x.reportSent = x.reportSent || ""; x.renewalDone = !!x.renewalDone; });
+    b.campaigns.forEach(function (x) { x.results = x.results || {}; x.postLinks = Array.isArray(x.postLinks) ? x.postLinks : []; x.creatorIds = x.creatorIds || []; x.deals = x.deals && typeof x.deals === "object" ? x.deals : {}; x.headline = x.headline || "views"; x.reportSent = x.reportSent || ""; x.renewalDone = !!x.renewalDone; });
     return b;
   }
   var S = null;                 // decrypted workspace; null while locked
@@ -197,7 +208,7 @@
 
   /* ---------------------------------------------------------------- routing */
   var NAV = [
-    ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["brands", "Brand Database", "▦"], ["pitch", "Pitch Match", "✦"],
+    ["dashboard", "Dashboard", "◧"], ["radar", "Brand Radar", "◎"], ["pipeline", "Pipeline", "▤"], ["brands", "Brand Database", "▦"], ["pitch", "Pitch Match", "✦"], ["proposals", "Proposals", "✎"],
     ["creators", "Creators", "☺"], ["campaigns", "Case Studies", "▣"], ["admin", "Admin", "◈"], ["data", "Data & Settings", "⚙"]
   ];
   var lastGenerated = "", pendingRestore = "", pendingMergeText = "", pendingMerge = null;
@@ -224,11 +235,11 @@
     S.brands.forEach(migrateBrand);
     var due = D.followUpsDue(S.brands, today()).length;
     side.innerHTML = '<div class="logo"><i>d</i>dealdesk</div><div class="ws-label">WORKSPACE</div>' + (S.agency.name ? '<div class="ws-switch" title="' + esc(S.agency.name) + '">' + esc(S.agency.name) + '</div>' : '<a class="ws-switch" href="#/data" style="display:block;color:#b4f0d5">Set your agency name</a>') + '<nav class="nav">' + NAV.map(function (n) {
-      var on = r.name === n[0] || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign");
+      var on = r.name === n[0] || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign") || (n[0] === "proposals" && r.name === "proposal");
       return '<a href="#/' + n[0] + '"' + (on ? ' class="on" aria-current="page"' : "") + '><span class="ico">' + n[2] + "</span>" + n[1] +
         (n[0] === "pipeline" && due ? '<span class="count" title="Follow-ups due">' + due + "</span>" : "") + "</a>";
     }).join("") + '</nav><div class="side-bottom"><div class="secure-note"><span class="secure-dot"></span><div><b>' + (memoryOnly ? "Not saving" : "Vault secured") + '</b><small>' + (memoryOnly ? "Download an encrypted backup from Data." : "Encrypted on this device") + '</small></div></div><button class="btn sm lock-btn" data-act="lock">Lock now</button><div class="user-chip"><span class="av tone-0 nom">' + esc(initialsOf(S.agency.owner || S.agency.name || "Me")) + '</span><div><b>' + esc(S.agency.owner || "Your team") + '</b><small>' + esc(S.agency.name || "Agency workspace") + '</small></div></div></div>';
-    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, brand: viewBrand, data: viewData, admin: viewAdmin };
+    var views = { dashboard: viewDashboard, radar: viewRadar, pipeline: viewPipeline, brands: viewBrands, pitch: viewPitch, creators: viewCreators, creator: viewCreator, campaigns: viewCampaigns, campaign: viewCampaign, proposals: viewProposals, proposal: viewProposal, brand: viewBrand, data: viewData, admin: viewAdmin };
     var fn = views[r.name] || viewDashboard;
     var t = (NAV.filter(function (n) { return n[0] === r.name || (n[0] === "brands" && r.name === "brand") || (n[0] === "creators" && r.name === "creator") || (n[0] === "campaigns" && r.name === "campaign"); })[0] || [0, "dealdesk"])[1];
     var body = fn(r).replace(/(<div class="page-head[^>]*><div>)(<h1>)/, '$1<div class="eyebrow">' + esc((S.agency.name || "Your agency") + " · dealdesk") + "</div>$2");
@@ -239,6 +250,7 @@
     if (r.name === "creators") renderCreatorList();
     if (r.name === "pitch") updatePitchPreview();
     if (r.name === "campaign") bindCampaign();
+    if (r.name === "proposal") bindProposal();
     if (r.name === "brand") renderBriefPreview();
   }
   window.addEventListener("hashchange", function () { closeModal(); render(); window.scrollTo(0, 0); });
@@ -690,15 +702,150 @@
       '<h3>Tracking, review and backups</h3><div class="fgrid"><div class="field"><label class="f" for="cp-base">Landing page or booking link</label><input type="text" id="cp-base" name="baseUrl" value="' + esc(cp.baseUrl || "") + '" placeholder="https://" data-cp="1"></div><div class="field"><label class="f" for="cp-win">Attribution window (days)</label><input type="number" min="1" id="cp-win" name="window" value="' + esc(cp.window || 14) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-tie">If a link and a code point to different creators</label><select id="cp-tie" name="tieBreaker" data-cp="1"><option value="code"' + (cp.tieBreaker !== "link" ? " selected" : "") + '>The code wins</option><option value="link"' + (cp.tieBreaker === "link" ? " selected" : "") + '>The link wins</option></select></div></div><div class="checks" style="margin-bottom:12px"><label class="check"><input type="checkbox" name="clientReview" data-cp="1"' + (cp.clientReview ? " checked" : "") + '> The client reviews drafts too</label></div>' +
       '<div class="field"><label class="f">Backup creators (used if someone slips)</label><div class="checks">' + (S.creators.length ? S.creators.map(function (c) { return '<label class="check"><input type="checkbox" name="bk_' + esc(c.id) + '" data-cp="1"' + ((cp.backupIds || []).indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.name) + "</label>"; }).join("") : '<span class="muted small">Add creators first.</span>') + '</div></div><div id="cp-deals"></div>' +
       "<h3>Results</h3><div class=\"fgrid three\">" + n("r-reach", "reach", "Accounts reached", cp.results.reach) + n("r-views", "views", "Views", cp.results.views) + n("r-likes", "likes", "Likes", cp.results.likes) + n("r-comments", "comments", "Comments", cp.results.comments) + n("r-saves", "saves", "Saves", cp.results.saves) + n("r-shares", "shares", "Shares / sends", cp.results.shares) + n("r-clicks", "clicks", "Link clicks", cp.results.clicks) + n("r-sales", "sales", "Sales attributed (INR)", cp.results.sales) + "</div>" +
-      '<div class="field"><label class="f" for="cp-quote">Brand quote (only if they said it and agreed to share it)</label><input type="text" id="cp-quote" name="quote" value="' + esc(cp.quote) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-learn">What worked</label><textarea id="cp-learn" name="learnings" data-cp="1">' + esc(cp.learnings) + '</textarea></div>' +
+      '<div class="field"><label class="f" for="cp-links">Links to the live posts (one per line, used as proof in proposals)</label><textarea id="cp-links" name="postLinks" data-cp="1" placeholder="https://www.instagram.com/reel/...">' + esc((cp.postLinks || []).join("\n")) + '</textarea></div><div class="field"><label class="f" for="cp-quote">Brand quote (only if they said it and agreed to share it)</label><input type="text" id="cp-quote" name="quote" value="' + esc(cp.quote) + '" data-cp="1"></div><div class="field"><label class="f" for="cp-learn">What worked</label><textarea id="cp-learn" name="learnings" data-cp="1">' + esc(cp.learnings) + '</textarea></div>' +
       '<h3>Reporting and renewal</h3><div class="fgrid"><div class="field"><label class="f" for="cp-head">Headline number for the client</label><select id="cp-head" name="headline" data-cp="1">' + [["views", "Views"], ["reach", "Accounts reached"], ["clicks", "Link clicks"], ["sales", "Sales attributed"], ["codes", "Promo code uses"]].map(function (o) { return '<option value="' + o[0] + '"' + ((cp.headline || "views") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + '</select></div><div class="field"><label class="f" for="cp-rs">Report sent on</label><input type="date" id="cp-rs" name="reportSent" value="' + esc(cp.reportSent || "") + '" data-cp="1"></div></div><div class="checks" style="margin-bottom:12px"><label class="check"><input type="checkbox" name="renewalDone" data-cp="1"' + (cp.renewalDone ? " checked" : "") + '> Next round discussed (clears the renewal reminder)</label></div><button class="btn primary" type="submit">Save campaign</button></form>' +
       '<div><div class="card"><h2>Case study</h2><div id="cp-preview"></div></div><div class="card" id="cp-report-card" style="margin-top:16px"><h2>Client report</h2><pre class="copy" id="cp-report"></pre><div class="row no-print" style="margin-top:12px"><button class="btn primary" data-act="report-print">Print / Save as PDF</button><button class="btn" data-act="report-copy">Copy report</button></div></div></div></div>';
     return h;
   }
   var campaignCurrent = null;
+
+  /* ---------------------------------------------------------------- proposals */
+  var PP_SECTIONS = [["summary", "Decision summary"], ["audience", "Brand and audience"], ["proof", "Campaign proof"], ["network", "Creator network"], ["shortlist", "Proposed shortlist"], ["deliverables", "Deliverables"], ["timeline", "Timeline"], ["commercials", "Commercials"], ["measurement", "Measurement"], ["terms", "Rights and terms"], ["risk", "Risk and backups"], ["next", "Next step"]];
+  var PP_STATUS = [["draft", "Draft"], ["sent", "Sent"], ["won", "Won"], ["lost", "Lost"]];
+  var proposalCurrent = null;
+  function scenarioDraft(name) { return { id: D.uid("sc"), name: name || "Standard", reels: 1, stories: 3, posts: 0, production: 0, paid: 0, rights: 0, seeding: 0, contingencyPct: 5, agencyFeePct: "", gstPct: 18 }; }
+  function proposalDraft() {
+    var bid = route().query.get("b"), b = bid ? byId(S.brands, bid) : null, d = D.proposalDefaults(b, S.agency);
+    var p = { id: D.uid("pp"), brandId: b ? b.id : "", title: b ? "Influencer campaign proposal for " + b.name : "", status: "draft", lostReason: "", validUntil: D.addDays(today(), 14), start: "", city: b ? b.city || "" : "", createdAt: today(), sections: {}, caseIds: [], shortlistIds: [], scenarios: [scenarioDraft("Standard")] };
+    Object.keys(d).forEach(function (k) { p[k] = d[k]; });
+    return p;
+  }
+  function viewProposals() {
+    var won = S.proposals.filter(function (p) { return p.status === "won"; }).length, lost = S.proposals.filter(function (p) { return p.status === "lost"; }).length;
+    var h = '<div class="page-head"><div><h1>Proposals</h1><p>Build a brand-ready proposal from your creators, past campaigns and rates.' + (won + lost ? " Win rate on decided proposals: " + Math.round(won / (won + lost) * 100) + "% (" + won + " won, " + lost + " lost)." : "") + '</p></div><div class="row no-print"><button class="btn primary" data-act="proposal-new">New proposal</button></div></div>';
+    if (!S.proposals.length) return h + '<div class="empty"><h3>No proposals yet</h3><p>Open a brand and choose New proposal, or start one here. It pulls in your network, past campaigns and rates.</p></div>';
+    var chip = { draft: "b-muted", sent: "b-warm", won: "b-ok", lost: "b-hot" };
+    return h + '<div class="tablewrap"><table><thead><tr><th>Proposal</th><th>Brand</th><th>Status</th><th>Valid until</th><th>First scenario total</th><th></th></tr></thead><tbody>' + S.proposals.slice().sort(function (a, b) { return (b.createdAt || "") < (a.createdAt || "") ? -1 : 1; }).map(function (p) {
+      var b = byId(S.brands, p.brandId), sl = proposalCreators(p), sc = p.scenarios[0], tot = sc ? D.proposalScenario(sc, sl, S.agency).total : 0;
+      var late = p.status === "sent" && p.validUntil && p.validUntil < today();
+      return '<tr><td><b>' + esc(p.title || "Untitled") + '</b></td><td>' + esc(b ? b.name : "-") + '</td><td><span class="badge ' + chip[p.status] + '">' + esc(titleCase(p.status)) + '</span>' + (late ? ' <span class="badge b-hot">Expired</span>' : "") + (p.status === "lost" && p.lostReason ? '<div class="small muted">' + esc(p.lostReason) + "</div>" : "") + '</td><td>' + (p.validUntil ? esc(fmtDate(p.validUntil)) : "-") + '</td><td>' + (tot ? D.fmtINR(tot) : "-") + '</td><td><a class="btn sm" href="#/proposal/' + esc(p.id) + '">Open</a></td></tr>';
+    }).join("") + "</tbody></table></div>";
+  }
+  function proposalCreators(p) { return S.creators.filter(function (c) { return (p.shortlistIds || []).indexOf(c.id) >= 0; }); }
+  function viewProposal(r) {
+    var p = r.id === "new" ? proposalDraft() : byId(S.proposals, r.id);
+    if (!p) return '<div class="empty"><h3>Proposal not found</h3><a class="btn" href="#/proposals">Back</a></div>';
+    proposalCurrent = JSON.parse(JSON.stringify(p)); p = proposalCurrent;
+    var isNew = !byId(S.proposals, p.id);
+    function t(id, name, label, val, type, extra) { return '<div class="field"><label class="f" for="pp-' + id + '">' + label + '</label><input type="' + (type || "text") + '" id="pp-' + id + '" name="' + name + '" value="' + esc(val || "") + '" data-pp="1"' + (extra || "") + "></div>"; }
+    function ta(id, name, label, val) { return '<div class="field"><label class="f" for="pp-' + id + '">' + label + '</label><textarea id="pp-' + id + '" name="' + name + '" data-pp="1">' + esc(val || "") + "</textarea></div>"; }
+    var h = '<div class="page-head no-print"><div><h1>' + (isNew ? "New proposal" : esc(p.title || "Proposal")) + '</h1><p>Fill the form on the left. The proposal on the right updates as you type, and prints as a PDF.</p></div><div class="row"><a class="btn" href="#/proposals">Back</a>' + (!isNew ? '<button class="btn danger" data-act="proposal-del" data-id="' + esc(p.id) + '">Delete</button>' : "") + "</div></div>";
+    h += '<div class="split"><form id="pp-form" class="card no-print" novalidate><div id="form-errs"></div><div id="pp-issues"></div>' +
+      '<div class="fgrid"><div class="field"><label class="f" for="pp-brand">Brand *</label><select id="pp-brand" name="brandId" data-pp="1"><option value="">Choose</option>' + S.brands.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === p.brandId ? " selected" : "") + ">" + esc(b.name) + "</option>"; }).join("") + "</select></div>" +
+      t("title", "title", "Title *", p.title) + '<div class="field"><label class="f" for="pp-status">Status</label><select id="pp-status" name="status" data-pp="1">' + PP_STATUS.map(function (o) { return '<option value="' + o[0] + '"' + (p.status === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></div>" +
+      t("lost", "lostReason", "Why lost (if lost)", p.lostReason) + t("valid", "validUntil", "Valid until", p.validUntil, "date") + t("start", "start", "Campaign start date", p.start, "date") + t("city", "city", "Campaign city", p.city) + "</div>" +
+      "<h3>Decision and measurement</h3>" + t("decision", "decision", "Decision you need from the brand", p.decision) + '<div class="fgrid">' + t("kpi", "kpi", "Primary KPI (one only)", p.kpi, "text", ' placeholder="Orders, bookings, cost per click"') + t("target", "target", "Target and deadline", p.target, "text", ' placeholder="120 orders in 45 days"') + "</div>" +
+      ta("aud", "audience", "Audience: who buys, where, in which language", p.audience) + ta("meas", "measurement", "How results are measured", p.measurement) +
+      '<h3>Sections to include</h3><div class="checks">' + PP_SECTIONS.map(function (o) { return '<label class="check"><input type="checkbox" name="sec_' + o[0] + '" data-pp="1"' + (p.sections[o[0]] === false ? "" : " checked") + "> " + o[1] + "</label>"; }).join("") + "</div>" +
+      '<h3>Campaign proof</h3><p class="hint">Only tick campaigns the brand agreed you can share. The brand name and results show in the proposal.</p><div class="checks">' + (S.campaigns.length ? S.campaigns.map(function (cp) { var b = byId(S.brands, cp.brandId); return '<label class="check"><input type="checkbox" name="case_' + esc(cp.id) + '" data-pp="1"' + (p.caseIds.indexOf(cp.id) >= 0 ? " checked" : "") + "> " + esc(cp.title) + (b ? " (" + esc(b.name) + ")" : "") + "</label>"; }).join("") : '<span class="muted small">No campaigns logged yet. Add one under Case Studies, with links to the live posts.</span>') + "</div>" +
+      '<h3>Shortlist</h3><div id="pp-short"></div>' +
+      '<h3>Budget scenarios</h3><div id="pp-sc"></div><div class="row"><button type="button" class="btn sm" data-act="pp-sc-add">Add scenario</button></div>' +
+      '<h3>Deliverables, terms, risk and next step</h3>' + ta("deliv", "deliverables", "Deliverables", p.deliverables) + ta("terms", "terms", "Rights and terms", p.terms) + ta("risk", "risk", "Risk and backups", p.risk) + ta("next", "next", "Next step", p.next) +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Save proposal</button><button type="button" class="btn" data-act="pp-print">Print / Save as PDF</button></div></form>' +
+      '<div class="card"><h2>Preview</h2><div id="pp-preview"></div></div></div>';
+    return h;
+  }
+  function ppShortHtml() {
+    var p = proposalCurrent, b = byId(S.brands, p.brandId), cs = S.creators.slice();
+    if (!cs.length) return '<span class="muted small">Add creators first.</span>';
+    var rows = cs.map(function (c) {
+      var fit = b ? D.creatorFit(b, c) : null, g = D.shortlistGates(c);
+      return { c: c, fit: fit, g: g, sameCity: p.city && D.lc(c.city) === D.lc(p.city) };
+    }).sort(function (a, z) { return (z.sameCity ? 1 : 0) - (a.sameCity ? 1 : 0) || (z.fit ? z.fit.score : 0) - (a.fit ? a.fit.score : 0); });
+    return '<div class="checks">' + rows.slice(0, 60).map(function (x) {
+      return '<label class="check"><input type="checkbox" name="sl_' + esc(x.c.id) + '" data-pp="1"' + (p.shortlistIds.indexOf(x.c.id) >= 0 ? " checked" : "") + "> " + esc(x.c.name) + ' <span class="small muted">' + esc(x.c.city || "no city") + (x.fit ? " · fit " + x.fit.score : "") + (x.g.length ? " · to confirm: " + esc(x.g.join(", ")) : "") + "</span></label>";
+    }).join("") + "</div>" + (rows.length > 60 ? '<p class="small muted">Showing the top 60 of ' + rows.length + " creators, same city first.</p>" : "");
+  }
+  function ppScenarioHtml() {
+    var p = proposalCurrent;
+    return p.scenarios.map(function (sc, i) {
+      function n(k, label, extra) { return '<div class="field"><label class="f" for="sc-' + esc(sc.id) + "-" + k + '">' + label + '</label><input type="number" min="0" id="sc-' + esc(sc.id) + "-" + k + '" name="sc:' + esc(sc.id) + ":" + k + '" value="' + esc(sc[k] == null || sc[k] === "" ? "" : sc[k]) + '" data-pp="1"></div>'; }
+      return '<div class="deal"><div class="row" style="justify-content:space-between"><b>Scenario ' + (i + 1) + '</b>' + (p.scenarios.length > 1 ? '<button type="button" class="btn sm danger" data-act="pp-sc-del" data-id="' + esc(sc.id) + '">Remove</button>' : "") + '</div><div class="fgrid"><div class="field"><label class="f" for="sc-' + esc(sc.id) + '-name">Name</label><input type="text" id="sc-' + esc(sc.id) + '-name" name="sc:' + esc(sc.id) + ':name" value="' + esc(sc.name) + '" data-pp="1"></div></div>' +
+        '<div class="fgrid three">' + n("reels", "Reels per creator") + n("stories", "Stories per creator") + n("posts", "Posts per creator") + n("production", "Production and editing (INR)") + n("paid", "Paid amplification (INR)") + n("rights", "Usage rights (INR)") + n("seeding", "Seeding value: product, meals, stays (INR)") + n("contingencyPct", "Contingency %") + n("agencyFeePct", "Agency fee % (blank = your default " + esc(S.agency.feePct || 0) + ")", "blank") + n("gstPct", "GST % on agency fee and production") + "</div></div>";
+    }).join("");
+  }
+  function readProposal() {
+    var form = $("#pp-form"); if (!form) return proposalCurrent;
+    var f = new FormData(form), p = proposalCurrent;
+    ["brandId", "title", "status", "lostReason", "validUntil", "start", "city", "decision", "kpi", "target", "audience", "measurement", "deliverables", "terms", "risk", "next"].forEach(function (k) { if (f.has(k)) p[k] = String(f.get(k) || "").trim(); });
+    if (f.has("brandId") || f.has("title")) { p.sections = {}; PP_SECTIONS.forEach(function (o) { p.sections[o[0]] = f.get("sec_" + o[0]) === "on"; }); }
+    p.caseIds = S.campaigns.filter(function (cp) { return f.get("case_" + cp.id) === "on"; }).map(function (cp) { return cp.id; });
+    if ($("#pp-short .checks")) p.shortlistIds = S.creators.filter(function (c) { return f.get("sl_" + c.id) === "on"; }).map(function (c) { return c.id; });
+    p.scenarios.forEach(function (sc) {
+      ["name"].forEach(function (k) { if (f.has("sc:" + sc.id + ":" + k)) sc[k] = String(f.get("sc:" + sc.id + ":" + k) || "").trim(); });
+      ["reels", "stories", "posts", "production", "paid", "rights", "seeding", "contingencyPct", "gstPct"].forEach(function (k) { if (f.has("sc:" + sc.id + ":" + k)) sc[k] = D.num(f.get("sc:" + sc.id + ":" + k)); });
+      if (f.has("sc:" + sc.id + ":agencyFeePct")) { var v = String(f.get("sc:" + sc.id + ":agencyFeePct") || "").trim(); sc.agencyFeePct = v === "" ? "" : D.num(v); }
+    });
+    return p;
+  }
+  function paras(text) { return String(text || "").split(/\n+/).filter(function (x) { return x.trim(); }).map(function (x) { return "<p>" + esc(x) + "</p>"; }).join(""); }
+  function barRows(items, label) {
+    var max = items.reduce(function (m, x) { return Math.max(m, x.count); }, 0) || 1;
+    return items.map(function (x) { return '<div class="pbar"><span>' + esc(label ? label(x) : x.key) + '</span><div class="progress"><i style="width:' + Math.round(x.count / max * 100) + '%"></i></div><b>' + x.count + "</b></div>"; }).join("");
+  }
+  function proposalHtml(p) {
+    var b = byId(S.brands, p.brandId), sl = proposalCreators(p), n = 0;
+    var on = function (k) { return p.sections[k] !== false; };
+    var sec = function (k, title, body) { if (!on(k) || !body) return ""; n++; return '<section class="pp-sec"><h2><span>' + n + "</span>" + esc(title) + "</h2>" + body + "</section>"; };
+    var sc = p.scenarios.map(function (x) { return { s: x, r: D.proposalScenario(x, sl, S.agency) }; });
+    var real = S.creators.filter(function (c) { return !c.sample; }).length;
+    var net = D.networkRollup(S.creators, { city: p.city, includeSample: real === 0 });
+    var summary = "<p><b>Decision needed:</b> " + esc(p.decision || "") + (p.validUntil ? " by " + esc(fmtDate(p.validUntil)) : "") + ".</p>" +
+      (p.kpi ? '<p><b>One measure of success:</b> ' + esc(p.kpi) + (p.target ? ", target " + esc(p.target) : "") + ".</p>" : "") +
+      (sc.length ? '<div class="tiles">' + sc.map(function (x) { return '<div class="tile"><div class="n">' + (x.r.total ? D.fmtINR(x.r.total) : "-") + '</div><div class="l">' + esc(x.s.name || "Scenario") + "</div></div>"; }).join("") + (sl.length ? '<div class="tile"><div class="n">' + sl.length + '</div><div class="l">Creators</div></div>' : "") + "</div>" : "");
+    var audience = p.audience ? paras(p.audience) : "";
+    var cases = p.caseIds.map(function (id) { return byId(S.campaigns, id); }).filter(Boolean);
+    var proof = cases.map(function (cp) {
+      var cb = byId(S.brands, cp.brandId), m = D.campaignMetrics(cp);
+      var tiles = [[m.views, "Views", D.fmtCompact], [m.reach, "Reached", D.fmtCompact], [m.er, "Engagement of views", function (x) { return (x * 100).toFixed(1) + "%"; }], [m.clicks, "Link clicks", D.fmtCompact], [m.sales, "Sales", D.fmtINR], [m.cpm, "Cost / 1K views", D.fmtINR]].filter(function (x) { return x[0] != null && x[0] > 0; });
+      var links = (cp.postLinks || []).map(D.safeHttp).filter(Boolean);
+      return '<div class="pp-case"><h3>' + esc(cp.title) + (cb ? ' <span class="muted">for ' + esc(cb.name) + "</span>" : "") + "</h3>" + (tiles.length ? '<div class="tiles">' + tiles.map(function (x) { return '<div class="tile"><div class="n">' + x[2](x[0]) + '</div><div class="l">' + x[1] + "</div></div>"; }).join("") + "</div>" : '<p class="muted small">No results entered yet.</p>') +
+        (cp.learnings ? "<p>" + esc(cp.learnings) + "</p>" : "") + (cp.quote ? '<p class="pp-quote">"' + esc(cp.quote) + '"</p>' : "") +
+        (links.length ? '<p class="small"><b>Live posts:</b> ' + links.map(function (u) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)) + "</a>"; }).join(" · ") + "</p>" : "") + "</div>";
+    }).join("");
+    var network = net.total ? '<div class="tiles"><div class="tile"><div class="n">' + net.total + '</div><div class="l">Creators</div></div><div class="tile"><div class="n">' + net.byCity.length + '</div><div class="l">Cities</div></div><div class="tile"><div class="n">' + net.verifiedPct + '%</div><div class="l">With stats entered</div></div>' + (net.avgEr != null ? '<div class="tile"><div class="n">' + (net.avgEr * 100).toFixed(1) + '%</div><div class="l">Avg engagement</div></div>' : "") + "</div>" +
+      (p.city ? '<p><b>In ' + esc(p.city) + ":</b> " + net.inCity + " creator" + (net.inCity === 1 ? "" : "s") + ".</p>" : "") +
+      '<div class="pp-cols"><div><h4>Categories</h4>' + barRows(net.byCategory.slice(0, 8)) + '</div><div><h4>Cities</h4>' + barRows(net.byCity.slice(0, 8)) + '</div><div><h4>Reach tiers</h4>' + barRows(net.byTier, function (x) { return x.label; }) + "</div></div>" +
+      (net.byLanguage.length ? '<p class="small"><b>Languages:</b> ' + net.byLanguage.slice(0, 8).map(function (x) { return esc(x.key) + " (" + x.count + ")"; }).join(", ") + "</p>" : "") +
+      '<p class="small muted">A creator with two categories is counted in both. Engagement averages only the ' + net.verified + " creators with stats entered.</p>" : "";
+    var shortlist = sl.length ? '<div class="tablewrap"><table><thead><tr><th>Creator</th><th>City</th><th>Categories</th><th>Followers</th><th>Engagement</th>' + (b ? "<th>Fit</th>" : "") + "<th>To confirm</th></tr></thead><tbody>" + sl.map(function (c) {
+      var er = D.engagementRate(c), g = D.shortlistGates(c).map(function (x) { return D.GATE_LABEL[x] || x; });
+      return "<tr><td><b>" + esc(c.name) + "</b>" + (c.handle ? '<div class="small muted">@' + esc(c.handle) + "</div>" : "") + "</td><td>" + esc(c.city || "-") + "</td><td>" + esc((c.niche || []).map(titleCase).join(", ") || "-") + "</td><td>" + (D.num(c.followers) ? D.fmtCompact(c.followers) : "-") + "</td><td>" + (er == null ? "-" : (er * 100).toFixed(1) + "%") + "</td>" + (b ? "<td>" + D.creatorFit(b, c).score + "</td>" : "") + '<td class="small">' + (g.length ? esc(g.join("; ")) : "Ready") + "</td></tr>";
+    }).join("") + "</tbody></table></div>" : "";
+    var deliverables = paras(p.deliverables) + (sc.length ? "<ul>" + sc.map(function (x) { var s = x.s, bits = []; if (D.num(s.reels)) bits.push(D.num(s.reels) + " Reel" + (D.num(s.reels) === 1 ? "" : "s")); if (D.num(s.stories)) bits.push(D.num(s.stories) + " Stor" + (D.num(s.stories) === 1 ? "y" : "ies")); if (D.num(s.posts)) bits.push(D.num(s.posts) + " post" + (D.num(s.posts) === 1 ? "" : "s")); return "<li><b>" + esc(s.name || "Scenario") + ":</b> " + (bits.join(", ") || "none set") + " per creator</li>"; }).join("") + "</ul>" : "");
+    var tl = D.proposalTimeline(p.start);
+    var timeline = tl.length ? '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Step</th><th></th></tr></thead><tbody>' + tl.map(function (x) { return "<tr><td>" + esc(fmtDate(x.date)) + "</td><td>" + esc(x.label) + '</td><td class="small muted">' + esc(x.note) + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="muted small">Add a start date to see the timeline.</p>';
+    var keys = ["creators", "production", "paid", "rights", "seeding", "agency", "contingency", "gst"];
+    var commercials = sc.length ? '<div class="tablewrap"><table><thead><tr><th></th>' + sc.map(function (x) { return "<th>" + esc(x.s.name || "Scenario") + "</th>"; }).join("") + "</tr></thead><tbody>" + keys.filter(function (k) { return k === "creators" || k === "agency" || sc.some(function (x) { return x.r.lines.filter(function (l) { return l.key === k; })[0].amount > 0; }); }).map(function (k) {
+      return "<tr><td>" + esc(sc[0].r.lines.filter(function (l) { return l.key === k; })[0].label) + "</td>" + sc.map(function (x) { var a = x.r.lines.filter(function (l) { return l.key === k; })[0].amount; return "<td>" + (a ? D.fmtINR(a) : "-") + "</td>"; }).join("") + "</tr>";
+    }).join("") + "<tr><td><b>Total</b></td>" + sc.map(function (x) { return "<td><b>" + D.fmtINR(x.r.total) + "</b></td>"; }).join("") + "</tr></tbody></table></div>" + '<p class="small muted">Creator fees use each creator\'s rate card. Each line is shown separately so you can compare it with any other quote.</p>' : "";
+    var backups = "";
+    if (b) { var pool = S.creators.filter(function (c) { return p.shortlistIds.indexOf(c.id) < 0 && c.status === "onboarded" && !D.creatorFit(b, c).excluded; }).map(function (c) { return { c: c, f: D.creatorFit(b, c).score + (p.city && D.lc(c.city) === D.lc(p.city) ? 20 : 0) }; }).sort(function (a, z) { return z.f - a.f; }).slice(0, 3);
+      if (pool.length) backups = '<p><b>Backups ready:</b> ' + pool.map(function (x) { return esc(x.c.name) + (x.c.city ? " (" + esc(x.c.city) + ")" : ""); }).join(", ") + ".</p>"; }
+    var nextHtml = paras(p.next) + (p.validUntil ? '<p><b>This proposal is valid until ' + esc(fmtDate(p.validUntil)) + ".</b></p>" : "");
+    var head = '<div class="pp-cover"><div class="pp-ag">' + esc(S.agency.name || "Your agency") + "</div><h1>" + esc(p.title || "Influencer campaign proposal") + "</h1><p>" + (b ? "Prepared for " + esc(b.name) + " · " : "") + esc(fmtDate(p.createdAt || today())) + (S.agency.owner ? " · " + esc(S.agency.owner) : "") + "</p></div>";
+    return '<div class="pp-doc">' + head + sec("summary", "Decision summary", summary) + sec("audience", "Brand and audience", audience) + sec("proof", "Campaign proof", proof) + sec("network", "Creator network", network) + sec("shortlist", "Proposed shortlist", shortlist) + sec("deliverables", "Deliverables", deliverables) + sec("timeline", "Timeline", timeline) + sec("commercials", "Commercials", commercials) + sec("measurement", "Measurement", paras(p.measurement)) + sec("terms", "Rights and terms", paras(p.terms)) + sec("risk", "Risk and backups", paras(p.risk) + backups) + sec("next", "Next step", nextHtml) + "</div>";
+  }
+  function renderProposalPreview() {
+    var el = $("#pp-preview"); if (!el || !proposalCurrent) return;
+    var p = readProposal(), sl = proposalCreators(p), iss = D.proposalIssues(p, S.creators);
+    var box = $("#pp-issues"); if (box) box.innerHTML = iss.length ? '<div class="notice"><b>Before you send</b><ul>' + iss.map(function (m) { return "<li>" + esc(m) + "</li>"; }).join("") + "</ul></div>" : '<div class="notice ok"><b>Ready to send.</b> Every check passes.</div>';
+    el.innerHTML = proposalHtml(p);
+  }
+  function bindProposal() { if (!proposalCurrent) return; var a = $("#pp-short"), b = $("#pp-sc"); if (a) a.innerHTML = ppShortHtml(); if (b) b.innerHTML = ppScenarioHtml(); renderProposalPreview(); }
   function campaignDraft() {
     var q = route().query, b = q.get("b");
-    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, quote: "", learnings: "", deals: {}, baseUrl: "", window: 14, tieBreaker: "code", clientReview: false, backupIds: [], headline: "views", reportSent: "", renewalDone: false };
+    return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, postLinks: [], quote: "", learnings: "", deals: {}, baseUrl: "", window: 14, tieBreaker: "code", clientReview: false, backupIds: [], headline: "views", reportSent: "", renewalDone: false };
   }
   function readCampaign() {
     var form = $("#cp-form"); if (!form) return campaignCurrent;
@@ -706,6 +853,7 @@
     cp.brandId = f.get("brandId") || ""; cp.title = String(f.get("title") || "").trim(); cp.start = f.get("start") || ""; cp.end = f.get("end") || ""; cp.budget = D.num(f.get("budget"));
     cp.creatorIds = S.creators.filter(function (c) { return f.get("cr_" + c.id) === "on"; }).map(function (c) { return c.id; });
     ["reach", "views", "likes", "comments", "saves", "shares", "clicks", "sales"].forEach(function (k) { cp.results[k] = D.num(f.get(k)); });
+    cp.postLinks = String(f.get("postLinks") || "").split(/\s+/).map(D.safeHttp).filter(Boolean).slice(0, 12);
     cp.quote = String(f.get("quote") || "").trim(); cp.learnings = String(f.get("learnings") || "").trim();
     cp.baseUrl = String(f.get("baseUrl") || "").trim(); cp.window = Math.max(1, D.num(f.get("window")) || 14); cp.tieBreaker = f.get("tieBreaker") === "link" ? "link" : "code"; cp.clientReview = f.get("clientReview") === "on";
     cp.backupIds = S.creators.filter(function (c) { return f.get("bk_" + c.id) === "on" && cp.creatorIds.indexOf(c.id) < 0; }).map(function (c) { return c.id; });
@@ -743,7 +891,7 @@
     var cps = S.campaigns.filter(function (c) { return c.brandId === b.id; });
     var igUrl = b.handle ? D.socialUrl("instagram", b.handle) : "";
     var h = '<div class="page-head"><div><h1>' + avatar(b, "logo", "xl") + esc(b.name) + sampleBadge(b) + "</h1><p>" + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + " · " + D.STAGE_LABEL[b.stage] +
-      (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + socialBtns(b, false, "brand") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Build proposal</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
+      (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + socialBtns(b, false, "brand") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn primary" href="#/proposal/new?b=' + esc(b.id) + '">New proposal</a><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Match creators</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
     h += '<div class="grid g2">';
     /* contacts */
     h += '<div class="card"><div class="row" style="justify-content:space-between"><h2>Contacts</h2><button class="btn sm no-print" data-act="contact-new" data-id="' + esc(b.id) + '">Add contact</button></div>' +
@@ -1258,6 +1406,11 @@
       case "log": if (b) logModal(b); break;
       case "campaign-from": location.hash = "#/campaign/new?b=" + encodeURIComponent(id); break;
       case "campaign-new": location.hash = "#/campaign/new"; break;
+      case "proposal-new": location.hash = "#/proposal/new"; break;
+      case "proposal-del": confirmBox("Delete this proposal?", "Delete", function () { S.proposals = S.proposals.filter(function (x) { return x.id !== id; }); save(); location.hash = "#/proposals"; toast("Proposal deleted"); }); break;
+      case "pp-print": printSection("#pp-preview"); break;
+      case "pp-sc-add": { readProposal(); if (proposalCurrent.scenarios.length < 3) { proposalCurrent.scenarios.push(scenarioDraft(["Lean", "Standard", "Amplified"][proposalCurrent.scenarios.length] || "Scenario")); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); } else toast("Three scenarios is the most a brand can compare.", true); break; }
+      case "pp-sc-del": { readProposal(); proposalCurrent.scenarios = proposalCurrent.scenarios.filter(function (x) { return x.id !== id; }); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); break; }
       case "campaign-del": confirmBox("Delete this campaign?", "Delete", function () { S.campaigns = S.campaigns.filter(function (c) { return c.id !== id; }); save(); location.hash = "#/campaigns"; toast("Campaign deleted"); }, true); break;
       case "cp-copy": copyText($("#cp-text").textContent, "Case study copied"); break;
       case "print": window.print(); break;
@@ -1353,6 +1506,7 @@
     if (t.id === "ad-q") { ui.admin.q = t.value; ui.admin.n = 50; var ar2 = $("#ad-rows"); if (ar2) ar2.innerHTML = adminRows(); }
     else if (t.id === "cr-q") { ui.creators.q = t.value; renderCreatorList(); }
     else if (t.getAttribute && t.getAttribute("data-pitch")) { readPitchInputs(); updatePitchPreview(); }
+    else if (t.getAttribute && t.getAttribute("data-pp")) { renderProposalPreview(); if (t.name === "city" || t.name === "brandId") { var shEl = $("#pp-short"); if (shEl) { readProposal(); shEl.innerHTML = ppShortHtml(); } } }
     else if (t.getAttribute && t.getAttribute("data-cp")) { var isCr = /^cr_/.test(t.name || "") || /:stage$/.test(t.name || ""); renderCampaignPreview(); if (isCr) { renderDeals(); renderCampaignPreview(); } }
   });
   document.addEventListener("submit", function (e) {
@@ -1380,6 +1534,12 @@
     } else if (f.id === "agency-form") {
       var d = new FormData(f); S.agency = { name: String(d.get("name") || "").trim(), owner: String(d.get("owner") || "").trim(), city: String(d.get("city") || "").trim(), email: String(d.get("email") || "").trim(), feePct: Math.max(0, Math.min(100, D.num(d.get("feePct"), 15))) };
       ui.pitch.fee = null; save(); render(); toast("Saved");
+    } else if (f.id === "pp-form") {
+      var pp = readProposal(), errsP = [];
+      if (!pp.brandId) errsP.push("Choose the brand."); if (!pp.title) errsP.push("Give the proposal a title.");
+      if (errsP.length) return showErrs(errsP);
+      var ip = S.proposals.map(function (x) { return x.id; }).indexOf(pp.id), cp2 = JSON.parse(JSON.stringify(pp)); if (ip < 0) S.proposals.push(cp2); else S.proposals[ip] = cp2;
+      logEvent("proposal", "Proposal saved: " + pp.title); save(); toast("Proposal saved"); location.hash = "#/proposal/" + pp.id; render();
     } else if (f.id === "cp-form") {
       var cp = readCampaign(), errs3 = [];
       if (!cp.brandId) errs3.push("Choose the brand."); if (!cp.title) errs3.push("Campaign title is required.");
