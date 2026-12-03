@@ -15,6 +15,10 @@
   function $$(sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); }
   function today() { return D.todayISO(); }
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function catList(extra) {
+    var k = Object.keys(D.CATEGORY_NICHES); if (extra && k.indexOf(extra) < 0) k.push(extra);
+    return k.sort(function (a, b) { if (a === "other") return 1; if (b === "other") return -1; return D.categoryLabel(a) < D.categoryLabel(b) ? -1 : 1; });
+  }
   function titleCase(s) { return String(s || "").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
   function socialBtns(c, short, kind) {
     var l = D.socialLinks(c, kind); if (!l.length) return "";
@@ -332,11 +336,11 @@
 
   /* ---------------------------------------------------------------- brand radar */
   function viewRadar() {
-    var cats = Object.keys(D.CATEGORY_NICHES);
+    var cats = catList();
     return '<div class="page-head"><div><h1>Brand Radar</h1><p>Brands ranked by how likely they are to spend on creators now, and how well your roster fits them. You enter the signals you notice; nothing is scraped.</p></div>' +
       '<div class="row no-print"><button class="btn" data-act="import-brands">Import CSV</button><button class="btn primary" data-act="brand-new">Add brand</button></div></div>' +
       '<div class="toolbar no-print"><input type="search" id="radar-q" placeholder="Search brands" aria-label="Search brands" value="' + esc(ui.radar.q) + '">' +
-      '<select id="radar-cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (ui.radar.cat === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select>" +
+      '<select id="radar-cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (ui.radar.cat === c ? " selected" : "") + ">" + esc(D.categoryLabel(c)) + "</option>"; }).join("") + "</select>" +
       '<select id="radar-pri" aria-label="Priority"><option value="">All priorities</option>' + ["Hot", "Warm", "Cold"].map(function (c) { return '<option value="' + c + '"' + (ui.radar.pri === c ? " selected" : "") + ">" + c + "</option>"; }).join("") + "</select></div>" +
       '<div id="radar-list"></div><input type="file" id="file-brands" accept=".csv,text/csv" hidden>';
   }
@@ -358,7 +362,7 @@
     el.innerHTML = items.map(function (x) {
       var b = x.b, p = x.p;
       var stale = p.signal.ageDays > 60 ? '<span class="badge b-warm" title="Signals were noted a while ago">Signals ' + p.signal.ageDays + " days old</span> " : "";
-      return '<article class="lead"><div><div class="title">' + avatar(b, "logo", "sm") + '<b><a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a></b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(titleCase(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
+      return '<article class="lead"><div><div class="title">' + avatar(b, "logo", "sm") + '<b><a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a></b>" + sampleBadge(b) + ' <span class="chip plain">' + esc(D.categoryLabel(b.category)) + "</span>" + (b.city ? '<span class="muted small">' + esc(b.city) + "</span>" : "") +
         (b.stage === "pitched" ? ' <span class="badge b-muted">Already pitched</span>' : "") + "</div>" +
         '<div>' + (p.signal.reasons.length ? p.signal.reasons.map(function (r) { return '<span class="chip">' + esc(r) + "</span>"; }).join("") : '<span class="muted small">No signals ticked yet. Edit the brand to add what you have noticed.</span>') + "</div>" +
         '<div class="small muted" style="margin-top:6px">' + stale + (p.matches.length ? "Best fit: " + p.matches.map(function (m) { return esc(m.creator.name) + " (" + m.score + ")"; }).join(", ") : "No creator fits yet. Add creators or adjust the category.") + "</div>" +
@@ -370,14 +374,14 @@
 
   function brandForm(b) {
     b = b || { category: "cafe", budgetBand: "25k-1L", signals: {}, contact: {}, signalDate: today(), city: S.agency.city || "", languages: ["hindi"] };
-    var cats = Object.keys(D.CATEGORY_NICHES);
+    var cats = catList(b.category);
     var bands = Object.keys(D.BUDGET_BANDS);
     function sf(id, name, label, b, key, ph) { return '<div class="field"><label class="f" for="' + id + '">' + label + '</label><input type="text" id="' + id + '" name="' + name + '" value="' + esc((b.social || {})[key] || "") + '"' + (ph ? ' placeholder="' + ph + '"' : "") + '></div>'; }
     return '<h2>' + (b.id ? "Edit brand" : "Add brand") + '</h2><form id="brand-form" data-id="' + esc(b.id || "") + '" novalidate><div id="form-errs"></div>' +
       '<div class="fgrid">' + imgField("logo", b) + '<div class="field"><label class="f" for="bf-name">Brand name *</label><input type="text" id="bf-name" name="name" value="' + esc(b.name) + '" required></div>' +
       '<div class="field"><label class="f" for="bf-handle">Instagram handle</label><input type="text" id="bf-handle" name="handle" value="' + esc(b.handle) + '" placeholder="brandname"></div>' +
       sf("bf-yt", "s_youtube", "YouTube (link or channel)", b, "youtube", "youtube.com/@brand") + sf("bf-fb", "s_facebook", "Facebook page (link or name)", b, "facebook", "") + sf("bf-li", "s_linkedin", "LinkedIn company page (link or name)", b, "linkedin", "linkedin.com/company/brand") + sf("bf-x", "s_x", "X / Twitter (link or username)", b, "x", "") + sf("bf-web", "s_website", "Website", b, "website", "https://") +
-      '<div class="field"><label class="f" for="bf-cat">Category</label><select id="bf-cat" name="category">' + cats.map(function (c) { return '<option value="' + c + '"' + (b.category === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select></div>" +
+      '<div class="field"><label class="f" for="bf-cat">Category</label><select id="bf-cat" name="category">' + cats.map(function (c) { return '<option value="' + c + '"' + (b.category === c ? " selected" : "") + ">" + esc(D.categoryLabel(c)) + '</option>'; }).join("") + '</select><div id="bf-cat-note" class="small muted" style="margin-top:6px">' + esc(D.CATEGORY_NOTES[b.category] || "") + "</div></div>" +
       '<div class="field"><label class="f" for="bf-city">City</label><input type="text" id="bf-city" name="city" value="' + esc(b.city) + '"></div>' +
       '<div class="field"><label class="f" for="bf-band">Likely budget (per campaign, INR)</label><select id="bf-band" name="budgetBand">' + bands.map(function (c) { return '<option value="' + c + '"' + (b.budgetBand === c ? " selected" : "") + ">" + (c === "unknown" ? "Not sure" : c.replace("<", "Under ").replace("L", " lakh").replace("k", "k")) + "</option>"; }).join("") + "</select></div>" +
       '<div class="field"><label class="f" for="bf-lang">Languages</label><input type="text" id="bf-lang" name="languages" value="' + esc((b.languages || []).join(", ")) + '" placeholder="hindi, english"></div>' +
@@ -447,7 +451,7 @@
       var items = S.brands.filter(function (b) { return b.stage === s; });
       return '<section class="col" aria-label="' + D.STAGE_LABEL[s] + '"><h3>' + D.STAGE_LABEL[s] + "<span>" + items.length + "</span></h3>" + items.map(function (b) {
         var dueNow = b.nextFollowUp && b.nextFollowUp <= t && s !== "won" && s !== "lost";
-        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + '<a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a>" + sampleBadge(b) + '</b><div class="muted small">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") +
+        return '<div class="kcard"><b>' + avatar(b, "logo", "sm") + '<a href="#/brand/' + esc(b.id) + '">' + esc(b.name) + "</a>" + sampleBadge(b) + '</b><div class="muted small">' + esc(D.categoryLabel(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") +
           (b.lastTouch ? '<div class="small muted">Last touch ' + relDay(b.lastTouch) + "</div>" : "") +
           (b.nextFollowUp && s !== "won" && s !== "lost" ? '<div class="small ' + (dueNow ? "due" : "muted") + '">Follow up ' + relDay(b.nextFollowUp) + "</div>" : "") +
           '<select aria-label="Move ' + esc(b.name) + ' to stage" data-change="stage" data-id="' + esc(b.id) + '">' + D.STAGES.map(function (x) { return '<option value="' + x + '"' + (x === s ? " selected" : "") + ">" + D.STAGE_LABEL[x] + "</option>"; }).join("") + "</select>" +
@@ -652,11 +656,17 @@
         g.slice(1).map(function (c) { return '<button class="btn sm" style="margin-top:8px" data-act="merge" data-keep="' + esc(g[0].id) + '" data-id="' + esc(c.id) + '">Merge @' + esc(c.handle) + " into @" + esc(g[0].handle) + "</button> "; }).join("") + "</div>";
     }).join("") + '<div class="foot"><button class="btn" data-act="close">Close</button></div>');
   }
+  function nichePicker(sel) {
+    var have = (sel || []).map(D.lc);
+    return '<div class="field" style="grid-column:1/-1"><details class="niche-pick"' + (have.length ? "" : " open") + '><summary class="small" style="cursor:pointer">Pick niches (tap to add or remove)</summary>' + D.NICHE_GROUPS.map(function (g) {
+      return '<div class="small muted" style="margin:8px 0 2px">' + esc(g[0]) + '</div><div class="chips">' + g[1].map(function (n) { var on = have.indexOf(n) >= 0; return '<button type="button" class="chip niche-btn' + (on ? " on" : "") + '" aria-pressed="' + on + '" data-act="niche-toggle" data-n="' + esc(n) + '">' + esc(n) + "</button>"; }).join("") + "</div>";
+    }).join("") + "</details></div>";
+  }
   function creatorFields(c) {
     c = c || {};
     function inp(id, name, label, val, type, extra) { return '<div class="field"><label class="f" for="' + id + '">' + label + '</label><input type="' + (type || "text") + '" id="' + id + '" name="' + name + '" value="' + esc(val == null ? "" : val) + '" ' + (extra || "") + "></div>"; }
     return '<div class="fgrid">' + imgField("photo", c) + inp("cf-name", "name", "Name *", c.name) + inp("cf-handle", "handle", "Instagram handle *", c.handle, "text", 'placeholder="username"') +
-      inp("cf-niche", "niche", "Niche (comma separated)", (c.niche || []).join(", "), "text", 'placeholder="food, lifestyle"') + inp("cf-city", "city", "City", c.city) +
+      inp("cf-niche", "niche", "Niche (comma separated)", (c.niche || []).join(", "), "text", 'placeholder="food, lifestyle"') + nichePicker(c.niche || []) + inp("cf-city", "city", "City", c.city) +
       inp("cf-lang", "languages", "Languages", (c.languages || []).join(", "), "text", 'placeholder="hindi, english"') + inp("cf-fol", "followers", "Followers *", c.followers || "", "number", 'min="0"') +
       inp("cf-views", "avgViews", "Average Reel views (last 10 Reels)", c.avgViews || "", "number", 'min="0"') + inp("cf-eng", "avgEngagements", "Average likes+comments+saves+shares per Reel", c.avgEngagements || "", "number", 'min="0"') +
       inp("cf-rr", "rateReel", "Rate per Reel (INR)", c.rateReel || "", "number", 'min="0"') + inp("cf-rs", "rateStory", "Rate per Story (INR)", c.rateStory || "", "number", 'min="0"') +
@@ -1041,7 +1051,7 @@
     var t = today(), cs = D.cadenceState(b, t), op = D.onboardProgress(b), hist = D.brandCreatorHistory(b, S.campaigns, S.creators);
     var cps = S.campaigns.filter(function (c) { return c.brandId === b.id; });
     var igUrl = b.handle ? D.socialUrl("instagram", b.handle) : "";
-    var h = '<div class="page-head"><div><h1>' + avatar(b, "logo", "xl") + esc(b.name) + sampleBadge(b) + "</h1><p>" + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + " · " + D.STAGE_LABEL[b.stage] +
+    var h = '<div class="page-head"><div><h1>' + avatar(b, "logo", "xl") + esc(b.name) + sampleBadge(b) + "</h1><p>" + esc(D.categoryLabel(b.category)) + (b.city ? " · " + esc(b.city) : "") + " · " + D.STAGE_LABEL[b.stage] +
       (b.doNotContact ? ' · <span class="badge b-hot">Do not contact</span>' : "") + "</p>" + (b.trigger ? '<p class="small"><b>Why now:</b> ' + esc(b.trigger) + "</p>" : "") + socialBtns(b, false, "brand") + '</div><div class="row no-print"><a class="btn" href="#/pipeline">Back</a><button class="btn" data-act="brand-edit" data-id="' + esc(b.id) + '">Edit</button><a class="btn primary" href="#/proposal/new?b=' + esc(b.id) + '">New proposal</a><a class="btn" href="#/pitch?b=' + esc(b.id) + '" data-act="to-pitch" data-id="' + esc(b.id) + '">Match creators</a><button class="btn" data-act="campaign-from" data-id="' + esc(b.id) + '">Add campaign</button></div></div>';
     h += '<div class="grid g2">';
     /* contacts */
@@ -1280,14 +1290,14 @@
     }).sort(function (a, b) { return D.lc(a.b.name) < D.lc(b.b.name) ? -1 : 1; });
   }
   function viewBrands() {
-    var f = ui.brands, cats = Object.keys(D.CATEGORY_NICHES), cities = [];
+    var f = ui.brands, cats = catList(), cities = [];
     S.brands.forEach(function (b) { if (b.city && cities.map(D.lc).indexOf(D.lc(b.city)) < 0) cities.push(b.city); });
     cities.sort();
     var withDm = S.brands.filter(function (b) { return (b.contacts || []).some(function (c) { return c.name; }); }).length;
     var h = '<div class="page-head"><div><h1>Brand Database</h1><p>Every brand you track, with its decision-makers and how to reach them. ' + withDm + " of " + S.brands.length + ' brands have a named decision-maker.</p></div>' +
       '<div class="row no-print"><button class="btn" data-act="import-brands">Import CSV</button><button class="btn" data-act="bulk-logos" title="Pick many image files named after the brands, like giva.png">Add logos in bulk</button><button class="btn" data-act="export-brands">Export CSV</button><button class="btn primary" data-act="brand-new">Add brand</button></div></div>';
     h += '<div class="toolbar no-print"><input type="search" id="bdb-q" placeholder="Search brand, person, role, phone or email" aria-label="Search brands" value="' + esc(f.q) + '">' +
-      '<select data-change="bdb-f" data-k="cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (f.cat === c ? " selected" : "") + ">" + titleCase(c) + "</option>"; }).join("") + "</select>" +
+      '<select data-change="bdb-f" data-k="cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + c + '"' + (f.cat === c ? " selected" : "") + ">" + esc(D.categoryLabel(c)) + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="city" aria-label="City"><option value="">All cities</option>' + cities.map(function (c) { return '<option value="' + esc(c) + '"' + (D.lc(f.city) === D.lc(c) ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="stage" aria-label="Stage"><option value="">All stages</option>' + D.STAGES.map(function (c) { return '<option value="' + c + '"' + (f.stage === c ? " selected" : "") + ">" + D.STAGE_LABEL[c] + "</option>"; }).join("") + "</select>" +
       '<select data-change="bdb-f" data-k="issue" aria-label="Data check"><option value="">All records</option>' + Object.keys(BDB_ISSUE).map(function (k) { return '<option value="' + k + '"' + (f.issue === k ? " selected" : "") + ">" + BDB_ISSUE[k] + "</option>"; }).join("") + "</select></div>";
@@ -1302,7 +1312,7 @@
     if (!items.length) { el.innerHTML = '<div class="empty"><h3>No brands match these filters</h3></div>'; return; }
     el.innerHTML = '<div class="small muted" style="margin-bottom:8px">' + items.length + ' brand' + (items.length === 1 ? "" : "s") + '</div><div class="tablewrap"><table class="dbtable"><thead><tr><th>Brand</th><th>Decision-maker</th><th>Reach</th><th>Stage</th><th>Last touch</th><th>Checks</th></tr></thead><tbody>' + items.slice(0, n).map(function (x) {
       var b = x.b, p = D.primaryContact(b), extra = (b.contacts || []).length - 1;
-      return "<tr><td><div class=\"who\">" + avatar(b, "logo", "sm") + '<div><a href="#/brand/' + esc(b.id) + '"><b>' + esc(b.name) + "</b></a>" + sampleBadge(b) + '<div class="small muted">' + esc(titleCase(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") + "</div></div></td>" +
+      return "<tr><td><div class=\"who\">" + avatar(b, "logo", "sm") + '<div><a href="#/brand/' + esc(b.id) + '"><b>' + esc(b.name) + "</b></a>" + sampleBadge(b) + '<div class="small muted">' + esc(D.categoryLabel(b.category)) + (b.city ? " · " + esc(b.city) : "") + "</div>" + socialBtns(b, true, "brand") + "</div></div></td>" +
         "<td>" + (p.name ? "<b>" + esc(p.name) + "</b>" + (p.role ? '<div class="small muted">' + esc(p.role) + "</div>" : "") + (extra > 0 ? '<div class="small muted">+' + extra + " more</div>" : "") : '<span class="muted small">Not added</span>') + "</td>" +
         '<td><div class="small">' + [p.phone, p.email].filter(Boolean).map(esc).join("<br>") + '</div><div class="row no-print" style="gap:4px;margin-top:4px">' + (p.optOut || b.doNotContact ? "" : contactLinks(p.name || p.phone || p.email || p.handle ? p : { handle: b.handle })) + "</div></td>" +
         "<td>" + D.STAGE_LABEL[b.stage] + "</td><td>" + (b.lastTouch ? relDay(b.lastTouch) : '<span class="muted">-</span>') + "</td>" +
@@ -1508,7 +1518,7 @@
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-act]"); if (!t) return;
     var act = t.getAttribute("data-act"), id = t.getAttribute("data-id");
-    if (!S && ["gen-pass", "copy-gen", "erase-vault", "copy-join-out", "close", "modal-bg"].indexOf(act) < 0) return;
+    if (!S && ["gen-pass", "copy-gen", "erase-vault", "copy-join-out", "close", "modal-bg", "niche-toggle"].indexOf(act) < 0) return;
     if (act === "modal-bg") { if (e.target === t) closeModal(); return; }
     if (act === "to-pitch") { ui.pitch.brandId = id; ui.pitch.band = ""; ui.pitch.picks = null; return; }
     e.preventDefault && act !== "to-pitch" && e.preventDefault();
@@ -1558,6 +1568,12 @@
       case "followup": if (b) followUpModal(b); break;
       case "log": if (b) logModal(b); break;
       case "campaign-from": location.hash = "#/campaign/new?b=" + encodeURIComponent(id); break;
+      case "niche-toggle": {
+        var nin = t.closest("form") ? t.closest("form").querySelector('input[name="niche"]') : null; if (!nin) break;
+        var nn = t.getAttribute("data-n"), cur = D.splitList(nin.value), ix2 = cur.indexOf(nn);
+        if (ix2 >= 0) cur.splice(ix2, 1); else cur.push(nn);
+        nin.value = cur.join(", "); t.classList.toggle("on", ix2 < 0); t.setAttribute("aria-pressed", String(ix2 < 0)); break;
+      }
       case "cal-prev": ui.cal.m--; if (ui.cal.m < 0) { ui.cal.m = 11; ui.cal.y--; } render(); break;
       case "cal-next": ui.cal.m++; if (ui.cal.m > 11) { ui.cal.m = 0; ui.cal.y++; } render(); break;
       case "cal-today": { var tn = today(); ui.cal.y = parseInt(tn.slice(0, 4), 10); ui.cal.m = parseInt(tn.slice(5, 7), 10) - 1; render(); break; }
@@ -1665,6 +1681,7 @@
   document.addEventListener("change", function (e) {
     var t = e.target, ch = t.getAttribute && t.getAttribute("data-change");
     if (!S) return;
+    if (t.id === "bf-cat") { var nt = $("#bf-cat-note"); if (nt) nt.textContent = D.CATEGORY_NOTES[t.value] || ""; return; }
     if (ch === "cal-kind") { var kk = t.getAttribute("data-kind"), ix = ui.cal.kinds.indexOf(kk); if (t.checked && ix < 0) ui.cal.kinds.push(kk); if (!t.checked && ix >= 0) ui.cal.kinds.splice(ix, 1); render(); return; }
     if (ch === "cal-camp") { ui.cal.campaignId = t.value; render(); return; }
     if (ch === "ad-f") { ui.admin.type = t.value; ui.admin.n = 50; var ar = $("#ad-rows"); if (ar) ar.innerHTML = adminRows(); return; }
@@ -1707,6 +1724,7 @@
     if (t.id === "file-creators" || t.id === "file-cityxo" || t.id === "file-brands" || t.id === "file-vault" || t.id === "file-merge") { importFile(t); return; }
   });
   document.addEventListener("input", function (e) {
+    if (e.target && e.target.name === "niche" && e.target.closest && e.target.closest("form")) { var have = D.splitList(e.target.value); e.target.closest("form").querySelectorAll(".niche-btn").forEach(function (bt) { var on = have.indexOf(bt.getAttribute("data-n")) >= 0; bt.classList.toggle("on", on); bt.setAttribute("aria-pressed", String(on)); }); }
     var t = e.target;
     if (t.getAttribute && t.getAttribute("data-gate") === "strength") { $("#gc-strength").innerHTML = strengthHtml(t.value); return; }
     if (t.getAttribute && t.getAttribute("data-gate") === "strength2") { $("#cp-strength").innerHTML = strengthHtml(t.value); return; }

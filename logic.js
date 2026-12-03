@@ -21,28 +21,80 @@
     { key: "igActive", label: "Active on Instagram (posts weekly)", weight: 6 }
   ];
 
-  // Category -> creator niches that fit it. Editable by the user in the UI via settings if they wish.
+  // Category -> creator niches that fit it. "ugc" is a content style, not a topic, so it is not listed here (it would match every creator who makes UGC).
   var CATEGORY_NICHES = {
     hotel: ["travel", "hotel", "lifestyle", "food", "luxury", "staycation"],
-    restaurant: ["food", "foodie", "lifestyle", "nightlife"],
+    restaurant: ["food", "foodie", "food reviews", "lifestyle", "nightlife"],
     cafe: ["food", "foodie", "lifestyle", "coffee"],
-    fashion: ["fashion", "lifestyle", "beauty", "luxury"],
-    beauty: ["beauty", "skincare", "fashion", "lifestyle"],
-    fitness: ["fitness", "health", "wellness", "lifestyle"],
-    tech: ["tech", "gadgets", "education", "gaming"],
-    education: ["education", "career", "tech", "lifestyle"],
-    realestate: ["lifestyle", "finance", "home", "travel"],
+    bakery: ["food", "foodie", "baking", "cafe", "lifestyle"],
+    bar: ["nightlife", "food", "mocktails", "music", "lifestyle"],
+    cloudkitchen: ["food", "foodie", "street food", "food reviews", "lifestyle"],
+    packagedfood: ["food", "healthy eating", "cooking", "vegan", "lifestyle"],
+    grocery: ["food", "cooking", "healthy eating", "family", "lifestyle"],
+    fmcg: ["lifestyle", "food", "family", "beauty", "home"],
+    fashion: ["fashion", "streetwear", "ethnic wear", "thrift fashion", "lifestyle", "beauty", "luxury"],
+    beauty: ["beauty", "makeup", "skincare", "haircare", "fashion", "lifestyle"],
+    personalcare: ["beauty", "skincare", "haircare", "grooming", "lifestyle"],
+    salon: ["beauty", "skincare", "haircare", "grooming", "fashion", "lifestyle", "bridal"],
+    jewellery: ["fashion", "wedding", "bridal", "luxury", "lifestyle", "jewellery"],
+    luxury: ["luxury", "lifestyle", "fashion", "travel", "jewellery"],
     retail: ["lifestyle", "fashion", "food", "home"],
-    travel: ["travel", "lifestyle", "adventure", "food"],
-    wedding: ["wedding", "bridal", "fashion", "lifestyle", "beauty"],
-    salon: ["beauty", "skincare", "fashion", "lifestyle", "bridal"],
-    jewellery: ["fashion", "wedding", "bridal", "luxury", "lifestyle"],
-    clinic: ["health", "wellness", "skincare", "parenting", "lifestyle"],
-    auto: ["auto", "tech", "lifestyle", "travel"],
-    furniture: ["home", "lifestyle", "decor"],
+    ecommerce: ["lifestyle", "fashion", "tech", "home", "gadgets"],
+    furniture: ["home", "lifestyle", "decor", "diy"],
+    appliances: ["home", "decor", "cooking", "tech", "lifestyle"],
+    electronics: ["tech", "gadgets", "mobile reviews", "gaming"],
+    kids: ["parenting", "family", "kids", "pregnancy"],
+    pets: ["pets", "family", "lifestyle"],
+    gifting: ["lifestyle", "couple", "wedding", "family"],
+    fitness: ["fitness", "yoga", "health", "wellness", "sports", "lifestyle"],
+    wellness: ["wellness", "health", "nutrition", "yoga", "ayurveda", "fitness", "mental health"],
+    clinic: ["health", "wellness", "skincare", "parenting", "mental health", "lifestyle"],
+    sports: ["sports", "fitness", "esports", "lifestyle"],
+    fintech: ["finance", "personal finance", "investing", "fintech", "business", "tech", "career"],
+    insurance: ["finance", "personal finance", "family", "career", "business"],
+    investing: ["investing", "finance", "personal finance", "business", "fintech"],
+    tech: ["tech", "gadgets", "ai", "software", "education", "gaming"],
+    saas: ["tech", "business", "startup", "software", "ai", "career"],
+    apps: ["tech", "apps", "gadgets", "lifestyle"],
+    gaming: ["gaming", "esports", "tech", "comedy"],
+    ott: ["movies", "ott reviews", "comedy", "music", "memes", "podcast"],
+    telecom: ["tech", "gadgets", "mobile reviews", "lifestyle"],
+    education: ["education", "exam prep", "career", "tech", "lifestyle"],
+    realestate: ["lifestyle", "finance", "home", "travel", "real estate"],
+    auto: ["auto", "bikes", "tech", "lifestyle", "travel"],
+    travel: ["travel", "adventure", "road trips", "lifestyle", "food"],
+    wedding: ["wedding", "bridal", "fashion", "photography", "lifestyle", "beauty"],
     events: ["lifestyle", "nightlife", "music", "food", "city page"],
+    services: ["lifestyle", "home", "family", "local guide", "city page"],
+    ngo: ["motivation", "education", "family", "lifestyle", "city page"],
+    government: ["education", "career", "city page", "lifestyle"],
     other: []
   };
+  var CATEGORY_LABELS = { realestate: "Real estate", cloudkitchen: "Cloud kitchen and food delivery", packagedfood: "Packaged food and drinks", personalcare: "Personal care", fmcg: "FMCG", ecommerce: "E-commerce and marketplace", appliances: "Home and kitchen appliances", electronics: "Mobile and electronics", kids: "Baby and kids", gifting: "Gifting and flowers", clinic: "Clinic and hospital", wellness: "Wellness and supplements", fintech: "Fintech and payments", insurance: "Insurance and banking", investing: "Investing and trading", saas: "SaaS and B2B", apps: "Apps and consumer tech", ott: "OTT, media and entertainment", telecom: "Telecom", auto: "Automobile", bar: "Bar, pub and nightlife", services: "Local services", ngo: "NGO and social cause", government: "Government and public campaigns", jewellery: "Jewellery", ugc: "UGC" };
+  /* Extra rules to remember before pitching or running a campaign in these categories. */
+  var CATEGORY_NOTES = {
+    fintech: "SEBI bars the entities it regulates, and the agencies working for them, from associating with unregistered finfluencers. If this brand is SEBI-regulated, use creators who give no investment advice or return claims, and check with the brand's compliance team.",
+    insurance: "If the brand is regulated (for example by SEBI), check its rules on influencer partners before you pitch. Avoid return or benefit claims unless the brand supplies approved wording.",
+    investing: "SEBI bars the entities it regulates, and the agencies working for them, from associating with unregistered finfluencers. Keep creators to education without advice or return claims, and get the brand's compliance team to approve scripts.",
+    clinic: "ASCI and the Department of Consumer Affairs apply extra rules to health and wellness endorsements. Avoid medical claims and use only wording the clinic has approved.",
+    wellness: "ASCI and the Department of Consumer Affairs apply extra rules to health and wellness endorsements. Avoid medical claims and use only wording the brand has approved.",
+    packagedfood: "Health claims about food and drinks need backing. Use only the claims the brand has approved."
+  };
+  /* Creator niches, grouped for the picker. All lower case so they match the category lists above. */
+  var NICHE_GROUPS = [
+    ["Food and drink", ["food", "foodie", "cafe", "street food", "food reviews", "cooking", "baking", "coffee", "mocktails", "healthy eating", "vegan", "nightlife"]],
+    ["Lifestyle and home", ["lifestyle", "luxury", "home", "decor", "diy", "sustainability", "minimalism", "couple", "city page", "local guide"]],
+    ["Fashion and beauty", ["fashion", "streetwear", "ethnic wear", "thrift fashion", "beauty", "makeup", "skincare", "haircare", "grooming", "bridal", "jewellery"]],
+    ["Health and fitness", ["fitness", "yoga", "health", "wellness", "nutrition", "mental health", "ayurveda", "sports"]],
+    ["Money, business and career", ["finance", "personal finance", "investing", "fintech", "business", "startup", "career", "education", "exam prep", "real estate"]],
+    ["Tech and gaming", ["tech", "gadgets", "mobile reviews", "apps", "ai", "software", "gaming", "esports"]],
+    ["Entertainment and arts", ["comedy", "memes", "music", "dance", "movies", "ott reviews", "podcast", "art", "photography", "books", "storytelling"]],
+    ["Family and pets", ["parenting", "family", "kids", "pregnancy", "pets"]],
+    ["Travel and auto", ["travel", "adventure", "staycation", "hotel", "road trips", "auto", "bikes"]],
+    ["Content style", ["ugc", "reels", "vlog", "cinematic", "voiceover"]],
+    ["More", ["wedding", "spirituality", "motivation", "agriculture"]]
+  ];
+  function categoryLabel(cat) { var k = lc(cat); return CATEGORY_LABELS[k] || titleCase(k || "other"); }
 
   var BUDGET_BANDS = {
     "<25k": { min: 0, max: 25000 },
@@ -1105,7 +1157,7 @@
     dec.filter(function (p) { return p.status === "lost" && String(p.lostReason || "").trim(); }).forEach(function (p) { var k = String(p.lostReason).trim().toLowerCase(); reasons[k] = (reasons[k] || 0) + 1; });
     return {
       decided: dec.length, won: won, lost: dec.length - won, rate: dec.length ? Math.round(won / dec.length * 100) : null,
-      byCategory: grp(function (p) { var b = brandOf(p); return b ? titleCase(b.category || "other") : ""; }),
+      byCategory: grp(function (p) { var b = brandOf(p); return b ? categoryLabel(b.category || "other") : ""; }),
       bySize: grp(function (p) { var t = proposalTotal(p, creators, agency); var band = SIZE_BANDS.filter(function (x) { return t >= x[1] && t < x[2]; })[0]; return t > 0 && band ? band[0] : ""; }),
       reasons: Object.keys(reasons).map(function (k) { return { reason: k, count: reasons[k] }; }).sort(function (a, b) { return b.count - a.count; }),
       followUps: (proposals || []).filter(function (p) { return p.status === "sent" && p.followUpOn && p.followUpOn <= today; })
@@ -1560,7 +1612,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    EVENT_TYPES: EVENT_TYPES, CAL_KINDS: CAL_KINDS, FESTIVALS: FESTIVALS, parseTime: parseTime, validateEvent: validateEvent, monthGrid: monthGrid, calendarItems: calendarItems, itemsOn: itemsOn, calendarClashes: calendarClashes, calendarHints: calendarHints, toICS: toICS, dealIssues: dealIssues, dealTotals: dealTotals, CAMPAIGN_TYPES: CAMPAIGN_TYPES, campaignType: campaignType, DEAL_TYPES: DEAL_TYPES, dealTypeOf: dealTypeOf, VISIT_STATUS: VISIT_STATUS, visitIssues: visitIssues, visitSummary: visitSummary, openingTimeline: openingTimeline, DISCLOSURE_LINE: DISCLOSURE_LINE, campaignBrief: campaignBrief, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    CATEGORY_LABELS: CATEGORY_LABELS, CATEGORY_NOTES: CATEGORY_NOTES, NICHE_GROUPS: NICHE_GROUPS, categoryLabel: categoryLabel, EVENT_TYPES: EVENT_TYPES, CAL_KINDS: CAL_KINDS, FESTIVALS: FESTIVALS, parseTime: parseTime, validateEvent: validateEvent, monthGrid: monthGrid, calendarItems: calendarItems, itemsOn: itemsOn, calendarClashes: calendarClashes, calendarHints: calendarHints, toICS: toICS, dealIssues: dealIssues, dealTotals: dealTotals, CAMPAIGN_TYPES: CAMPAIGN_TYPES, campaignType: campaignType, DEAL_TYPES: DEAL_TYPES, dealTypeOf: dealTypeOf, VISIT_STATUS: VISIT_STATUS, visitIssues: visitIssues, visitSummary: visitSummary, openingTimeline: openingTimeline, DISCLOSURE_LINE: DISCLOSURE_LINE, campaignBrief: campaignBrief, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });
