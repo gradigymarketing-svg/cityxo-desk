@@ -91,6 +91,10 @@
     x.sections = x.sections && typeof x.sections === "object" ? x.sections : {};
     x.caseIds = Array.isArray(x.caseIds) ? x.caseIds : []; x.shortlistIds = Array.isArray(x.shortlistIds) ? x.shortlistIds : [];
     x.scenarios = Array.isArray(x.scenarios) ? x.scenarios : [];
+    ["gate1", "gate2", "stopRule", "exclusivity", "paymentTerms", "sentOn", "followUpOn", "chosenScenario", "campaignId"].forEach(function (k) { x[k] = typeof x[k] === "string" ? x[k] : d[k] || ""; });
+    x.rightsUsage = x.rightsUsage === "paid" || x.rightsUsage === "brandorganic" ? x.rightsUsage : "organic"; x.rightsDays = D.num(x.rightsDays);
+    x.stagedApproval = x.stagedApproval !== false; x.short = !!x.short;
+    x.compliance = x.compliance && typeof x.compliance === "object" ? x.compliance : {}; x.backupIds = Array.isArray(x.backupIds) ? x.backupIds : [];
   }
   function normalize(o) {
     var b = blank();
@@ -710,23 +714,33 @@
   var campaignCurrent = null;
 
   /* ---------------------------------------------------------------- proposals */
-  var PP_SECTIONS = [["summary", "Decision summary"], ["audience", "Brand and audience"], ["proof", "Campaign proof"], ["network", "Creator network"], ["shortlist", "Proposed shortlist"], ["deliverables", "Deliverables"], ["timeline", "Timeline"], ["commercials", "Commercials"], ["measurement", "Measurement"], ["terms", "Rights and terms"], ["risk", "Risk and backups"], ["next", "Next step"]];
+  var PP_SECTIONS = [["summary", "Decision summary"], ["audience", "Brand and audience"], ["proof", "Campaign proof"], ["network", "Creator network"], ["shortlist", "Proposed shortlist"], ["deliverables", "Deliverables"], ["timeline", "Timeline"], ["commercials", "Commercials"], ["ratecard", "Rate card by tier"], ["measurement", "Measurement"], ["terms", "Rights and terms"], ["risk", "Risk and backups"], ["next", "Next step"]];
   var PP_STATUS = [["draft", "Draft"], ["sent", "Sent"], ["won", "Won"], ["lost", "Lost"]];
+  var PP_SHORT = ["summary", "network", "shortlist", "commercials", "next"];
+  function ppOn(p, k) { if (p.short) return PP_SHORT.indexOf(k) >= 0 && p.sections[k] !== false; return k === "ratecard" ? p.sections.ratecard === true : p.sections[k] !== false; }
   var proposalCurrent = null;
   function scenarioDraft(name) { return { id: D.uid("sc"), name: name || "Standard", reels: 1, stories: 3, posts: 0, production: 0, paid: 0, rights: 0, seeding: 0, contingencyPct: 5, agencyFeePct: "", gstPct: 18 }; }
   function proposalDraft() {
     var bid = route().query.get("b"), b = bid ? byId(S.brands, bid) : null, d = D.proposalDefaults(b, S.agency);
     var p = { id: D.uid("pp"), brandId: b ? b.id : "", title: b ? "Influencer campaign proposal for " + b.name : "", status: "draft", lostReason: "", validUntil: D.addDays(today(), 14), start: "", city: b ? b.city || "" : "", createdAt: today(), sections: {}, caseIds: [], shortlistIds: [], scenarios: [scenarioDraft("Standard")] };
     Object.keys(d).forEach(function (k) { p[k] = d[k]; });
+    migrateProposal(p);
     return p;
   }
   function viewProposals() {
     var won = S.proposals.filter(function (p) { return p.status === "won"; }).length, lost = S.proposals.filter(function (p) { return p.status === "lost"; }).length;
     var h = '<div class="page-head"><div><h1>Proposals</h1><p>Build a brand-ready proposal from your creators, past campaigns and rates.' + (won + lost ? " Win rate on decided proposals: " + Math.round(won / (won + lost) * 100) + "% (" + won + " won, " + lost + " lost)." : "") + '</p></div><div class="row no-print"><button class="btn primary" data-act="proposal-new">New proposal</button></div></div>';
+    var st = D.proposalStats(S.proposals, S.brands, S.creators, S.agency, today()), reg = D.rightsRegister(S.campaigns, S.creators, S.brands, today());
+    if (st.followUps.length) h += '<div class="notice"><b>Follow up today</b><ul>' + st.followUps.map(function (p) { var b = byId(S.brands, p.brandId); return '<li><a href="#/proposal/' + esc(p.id) + '">' + esc(p.title || "Untitled") + "</a>" + (b ? " (" + esc(b.name) + ")" : "") + " sent " + esc(fmtDate(p.sentOn)) + "</li>"; }).join("") + "</ul></div>";
+    if (reg.length) h += '<div class="card" style="margin-bottom:16px"><h2>Usage rights register</h2><p class="small muted">Paid or brand-page rights ending within 60 days, or ended in the last 90. Stop reusing content once rights end.</p><div class="tablewrap"><table><thead><tr><th>Campaign</th><th>Creator</th><th>Rights</th><th>Ends</th><th></th></tr></thead><tbody>' + reg.map(function (x) { return '<tr><td><a href="#/campaign/' + esc(x.campaignId) + '">' + esc(x.title) + "</a>" + (x.brand ? '<div class="small muted">' + esc(x.brand) + "</div>" : "") + "</td><td>" + esc(x.creator || "-") + "</td><td>" + esc(D.USAGE[x.usage] || x.usage) + "</td><td>" + esc(fmtDate(x.end)) + '</td><td><span class="badge ' + (x.status === "ended" ? "b-hot" : x.status === "soon" ? "b-warm" : "b-muted") + '">' + (x.status === "ended" ? "Ended " + (-x.days) + " days ago" : "In " + x.days + " days") + "</span></td></tr>"; }).join("") + "</tbody></table></div></div>";
+    if (st.decided) h += '<div class="card" style="margin-bottom:16px"><h2>Win rate</h2><p><b>' + st.rate + "%</b> of " + st.decided + " decided proposals (" + st.won + " won, " + st.lost + ' lost).</p><div class="pp-cols">' +
+      '<div><h4>By category</h4>' + st.byCategory.map(function (x) { return '<div class="pbar"><span>' + esc(x.key) + '</span><div class="progress"><i style="width:' + x.rate + '%"></i></div><b>' + x.won + "/" + (x.won + x.lost) + "</b></div>"; }).join("") + '</div>' +
+      '<div><h4>By size</h4>' + st.bySize.map(function (x) { return '<div class="pbar"><span>' + esc(x.key) + '</span><div class="progress"><i style="width:' + x.rate + '%"></i></div><b>' + x.won + "/" + (x.won + x.lost) + "</b></div>"; }).join("") + '</div>' +
+      '<div><h4>Why lost</h4>' + (st.reasons.length ? st.reasons.map(function (x) { return '<div class="small">' + esc(x.reason) + " (" + x.count + ")</div>"; }).join("") : '<span class="small muted">No reasons logged.</span>') + "</div></div></div>";
     if (!S.proposals.length) return h + '<div class="empty"><h3>No proposals yet</h3><p>Open a brand and choose New proposal, or start one here. It pulls in your network, past campaigns and rates.</p></div>';
     var chip = { draft: "b-muted", sent: "b-warm", won: "b-ok", lost: "b-hot" };
-    return h + '<div class="tablewrap"><table><thead><tr><th>Proposal</th><th>Brand</th><th>Status</th><th>Valid until</th><th>First scenario total</th><th></th></tr></thead><tbody>' + S.proposals.slice().sort(function (a, b) { return (b.createdAt || "") < (a.createdAt || "") ? -1 : 1; }).map(function (p) {
-      var b = byId(S.brands, p.brandId), sl = proposalCreators(p), sc = p.scenarios[0], tot = sc ? D.proposalScenario(sc, sl, S.agency).total : 0;
+    return h + '<div class="tablewrap"><table><thead><tr><th>Proposal</th><th>Brand</th><th>Status</th><th>Valid until</th><th>Total (chosen or first scenario)</th><th></th></tr></thead><tbody>' + S.proposals.slice().sort(function (a, b) { return (b.createdAt || "") < (a.createdAt || "") ? -1 : 1; }).map(function (p) {
+      var b = byId(S.brands, p.brandId), tot = D.proposalTotal(p, S.creators, S.agency);
       var late = p.status === "sent" && p.validUntil && p.validUntil < today();
       return '<tr><td><b>' + esc(p.title || "Untitled") + '</b></td><td>' + esc(b ? b.name : "-") + '</td><td><span class="badge ' + chip[p.status] + '">' + esc(titleCase(p.status)) + '</span>' + (late ? ' <span class="badge b-hot">Expired</span>' : "") + (p.status === "lost" && p.lostReason ? '<div class="small muted">' + esc(p.lostReason) + "</div>" : "") + '</td><td>' + (p.validUntil ? esc(fmtDate(p.validUntil)) : "-") + '</td><td>' + (tot ? D.fmtINR(tot) : "-") + '</td><td><a class="btn sm" href="#/proposal/' + esc(p.id) + '">Open</a></td></tr>';
     }).join("") + "</tbody></table></div>";
@@ -743,15 +757,19 @@
     h += '<div class="split"><form id="pp-form" class="card no-print" novalidate><div id="form-errs"></div><div id="pp-issues"></div>' +
       '<div class="fgrid"><div class="field"><label class="f" for="pp-brand">Brand *</label><select id="pp-brand" name="brandId" data-pp="1"><option value="">Choose</option>' + S.brands.map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === p.brandId ? " selected" : "") + ">" + esc(b.name) + "</option>"; }).join("") + "</select></div>" +
       t("title", "title", "Title *", p.title) + '<div class="field"><label class="f" for="pp-status">Status</label><select id="pp-status" name="status" data-pp="1">' + PP_STATUS.map(function (o) { return '<option value="' + o[0] + '"' + (p.status === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></div>" +
-      t("lost", "lostReason", "Why lost (if lost)", p.lostReason) + t("valid", "validUntil", "Valid until", p.validUntil, "date") + t("start", "start", "Campaign start date", p.start, "date") + t("city", "city", "Campaign city", p.city) + "</div>" +
+      t("lost", "lostReason", "Why lost (if lost)", p.lostReason) + t("fu", "followUpOn", "Follow up on (when sent)", p.followUpOn, "date") + '<div class="field"><label class="f" for="pp-chosen">Scenario the brand chose</label><select id="pp-chosen" name="chosenScenario" data-pp="1"><option value="">Not chosen yet</option>' + p.scenarios.map(function (sc) { return '<option value="' + esc(sc.id) + '"' + (p.chosenScenario === sc.id ? " selected" : "") + ">" + esc(sc.name || "Scenario") + "</option>"; }).join("") + "</select></div>" + t("valid", "validUntil", "Valid until", p.validUntil, "date") + t("start", "start", "Campaign start date", p.start, "date") + t("city", "city", "Campaign city", p.city) + "</div>" +
       "<h3>Decision and measurement</h3>" + t("decision", "decision", "Decision you need from the brand", p.decision) + '<div class="fgrid">' + t("kpi", "kpi", "Primary KPI (one only)", p.kpi, "text", ' placeholder="Orders, bookings, cost per click"') + t("target", "target", "Target and deadline", p.target, "text", ' placeholder="120 orders in 45 days"') + "</div>" +
       ta("aud", "audience", "Audience: who buys, where, in which language", p.audience) + ta("meas", "measurement", "How results are measured", p.measurement) +
-      '<h3>Sections to include</h3><div class="checks">' + PP_SECTIONS.map(function (o) { return '<label class="check"><input type="checkbox" name="sec_' + o[0] + '" data-pp="1"' + (p.sections[o[0]] === false ? "" : " checked") + "> " + o[1] + "</label>"; }).join("") + "</div>" +
+      '<h3>Sections to include</h3><label class="check"><input type="checkbox" name="short" data-pp="1"' + (p.short ? " checked" : "") + '> One-page version (decision, network, shortlist, commercials, next step only)</label><div class="checks">' + PP_SECTIONS.map(function (o) { return '<label class="check"><input type="checkbox" name="sec_' + o[0] + '" data-pp="1"' + (ppOn({ short: false, sections: p.sections }, o[0]) ? " checked" : "") + "> " + o[1] + "</label>"; }).join("") + "</div>" +
       '<h3>Campaign proof</h3><p class="hint">Only tick campaigns the brand agreed you can share. The brand name and results show in the proposal.</p><div class="checks">' + (S.campaigns.length ? S.campaigns.map(function (cp) { var b = byId(S.brands, cp.brandId); return '<label class="check"><input type="checkbox" name="case_' + esc(cp.id) + '" data-pp="1"' + (p.caseIds.indexOf(cp.id) >= 0 ? " checked" : "") + "> " + esc(cp.title) + (b ? " (" + esc(b.name) + ")" : "") + "</label>"; }).join("") : '<span class="muted small">No campaigns logged yet. Add one under Case Studies, with links to the live posts.</span>') + "</div>" +
       '<h3>Shortlist</h3><div id="pp-short"></div>' +
       '<h3>Budget scenarios</h3><div id="pp-sc"></div><div class="row"><button type="button" class="btn sm" data-act="pp-sc-add">Add scenario</button></div>' +
+      '<h3>Rights and payment</h3><div class="fgrid"><div class="field"><label class="f" for="pp-ru">Usage the brand gets</label><select id="pp-ru" name="rightsUsage" data-pp="1">' + [["organic", "Creator's page only"], ["brandorganic", "Brand's own pages (organic)"], ["paid", "Paid ads and whitelisting"]].map(function (o) { return '<option value="' + o[0] + '"' + (p.rightsUsage === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></div>" + t("rd", "rightsDays", "Extra usage days after go-live", p.rightsDays || "", "number", ' min="0"') + t("ex", "exclusivity", "Exclusivity (days and category)", p.exclusivity) + t("pt", "paymentTerms", "Payment terms", p.paymentTerms, "text", ' placeholder="50% on booking, balance within 15 days of posting"') + "</div>" +
+      '<h3>Approval gates and stop rule</h3><label class="check"><input type="checkbox" name="stagedApproval" data-pp="1"' + (p.stagedApproval ? " checked" : "") + "> Ask for approval in two gates</label>" + ta("g1", "gate1", "Gate 1", p.gate1) + ta("g2", "gate2", "Gate 2", p.gate2) + ta("stop", "stopRule", "Stop rule", p.stopRule) +
+      '<h3>Compliance checklist (not legal advice)</h3><p class="hint">Tick what you will commit to. Ticked items show in the proposal under rights and terms.</p><div class="checks" id="pp-comp"></div>' +
+      '<h3>Backup creators</h3><p class="hint">Tick up to five. If none, the proposal suggests the three best fits.</p><div id="pp-bk"></div>' +
       '<h3>Deliverables, terms, risk and next step</h3>' + ta("deliv", "deliverables", "Deliverables", p.deliverables) + ta("terms", "terms", "Rights and terms", p.terms) + ta("risk", "risk", "Risk and backups", p.risk) + ta("next", "next", "Next step", p.next) +
-      '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Save proposal</button><button type="button" class="btn" data-act="pp-print">Print / Save as PDF</button></div></form>' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Save proposal</button><button type="button" class="btn" data-act="pp-print">Print / Save as PDF</button><button type="button" class="btn" data-act="pp-download">Download as HTML file</button>' + (!isNew ? (p.campaignId && byId(S.campaigns, p.campaignId) ? '<a class="btn" href="#/campaign/' + esc(p.campaignId) + '">Open campaign</a>' : '<button type="button" class="btn" data-act="pp-to-campaign">Create campaign from this</button>') : "") + '</div></form>' +
       '<div class="card"><h2>Preview</h2><div id="pp-preview"></div></div></div>';
     return h;
   }
@@ -760,10 +778,10 @@
     if (!cs.length) return '<span class="muted small">Add creators first.</span>';
     var rows = cs.map(function (c) {
       var fit = b ? D.creatorFit(b, c) : null, g = D.shortlistGates(c);
-      return { c: c, fit: fit, g: g, sameCity: p.city && D.lc(c.city) === D.lc(p.city) };
+      var rc = D.rateCheck(c, S.creators); return { c: c, fit: fit, g: g, rc: rc.status === "high" || rc.status === "low" ? rc : null, sameCity: p.city && D.lc(c.city) === D.lc(p.city) };
     }).sort(function (a, z) { return (z.sameCity ? 1 : 0) - (a.sameCity ? 1 : 0) || (z.fit ? z.fit.score : 0) - (a.fit ? a.fit.score : 0); });
     return '<div class="checks">' + rows.slice(0, 60).map(function (x) {
-      return '<label class="check"><input type="checkbox" name="sl_' + esc(x.c.id) + '" data-pp="1"' + (p.shortlistIds.indexOf(x.c.id) >= 0 ? " checked" : "") + "> " + esc(x.c.name) + ' <span class="small muted">' + esc(x.c.city || "no city") + (x.fit ? " · fit " + x.fit.score : "") + (x.g.length ? " · to confirm: " + esc(x.g.join(", ")) : "") + "</span></label>";
+      return '<label class="check"><input type="checkbox" name="sl_' + esc(x.c.id) + '" data-pp="1"' + (p.shortlistIds.indexOf(x.c.id) >= 0 ? " checked" : "") + "> " + esc(x.c.name) + ' <span class="small muted">' + esc(x.c.city || "no city") + (x.fit ? " · fit " + x.fit.score : "") + (x.g.length ? " · to confirm: " + esc(x.g.join(", ")) : "") + (x.rc ? " · rate: " + esc(x.rc.status) + " vs roster" : "") + "</span></label>";
     }).join("") + "</div>" + (rows.length > 60 ? '<p class="small muted">Showing the top 60 of ' + rows.length + " creators, same city first.</p>" : "");
   }
   function ppScenarioHtml() {
@@ -774,11 +792,26 @@
         '<div class="fgrid three">' + n("reels", "Reels per creator") + n("stories", "Stories per creator") + n("posts", "Posts per creator") + n("production", "Production and editing (INR)") + n("paid", "Paid amplification (INR)") + n("rights", "Usage rights (INR)") + n("seeding", "Seeding value: product, meals, stays (INR)") + n("contingencyPct", "Contingency %") + n("agencyFeePct", "Agency fee % (blank = your default " + esc(S.agency.feePct || 0) + ")", "blank") + n("gstPct", "GST % on agency fee and production") + "</div></div>";
     }).join("");
   }
+  function ppCompHtml() {
+    var p = proposalCurrent;
+    return D.complianceChecklist(p).map(function (c) { return '<label class="check"><input type="checkbox" name="comp_' + c.key + '" data-pp="1"' + (c.done ? " checked" : "") + "> <span><b>" + esc(c.label) + "</b>" + (c.key === "tds" && c.applies ? ' <span class="badge b-warm">Applies: seeding in budget</span>' : "") + '<br><span class="small muted">' + esc(c.detail) + "</span></span></label>"; }).join("");
+  }
+  function ppBackupHtml() {
+    var p = proposalCurrent, b = byId(S.brands, p.brandId);
+    var pool = S.creators.filter(function (c) { return p.shortlistIds.indexOf(c.id) < 0; }).map(function (c) { return { c: c, f: (b ? D.creatorFit(b, c).score : 0) + (p.city && D.lc(c.city) === D.lc(p.city) ? 20 : 0) }; }).sort(function (a, z) { return z.f - a.f; }).slice(0, 20);
+    return pool.length ? '<div class="checks">' + pool.map(function (x) { return '<label class="check"><input type="checkbox" name="bk_' + esc(x.c.id) + '" data-pp="1"' + (p.backupIds.indexOf(x.c.id) >= 0 ? " checked" : "") + "> " + esc(x.c.name) + ' <span class="small muted">' + esc(x.c.city || "no city") + "</span></label>"; }).join("") + "</div>" : '<span class="muted small">No other creators yet.</span>';
+  }
   function readProposal() {
     var form = $("#pp-form"); if (!form) return proposalCurrent;
     var f = new FormData(form), p = proposalCurrent;
     ["brandId", "title", "status", "lostReason", "validUntil", "start", "city", "decision", "kpi", "target", "audience", "measurement", "deliverables", "terms", "risk", "next"].forEach(function (k) { if (f.has(k)) p[k] = String(f.get(k) || "").trim(); });
-    if (f.has("brandId") || f.has("title")) { p.sections = {}; PP_SECTIONS.forEach(function (o) { p.sections[o[0]] = f.get("sec_" + o[0]) === "on"; }); }
+    if (f.has("brandId") || f.has("title")) { p.sections = {}; PP_SECTIONS.forEach(function (o) { p.sections[o[0]] = f.get("sec_" + o[0]) === "on"; });
+      p.short = f.get("short") === "on"; p.stagedApproval = f.get("stagedApproval") === "on"; p.rightsUsage = ["organic", "brandorganic", "paid"].indexOf(f.get("rightsUsage")) >= 0 ? f.get("rightsUsage") : "organic"; p.rightsDays = Math.max(0, D.num(f.get("rightsDays")));
+      ["gate1", "gate2", "stopRule", "exclusivity", "paymentTerms", "followUpOn", "chosenScenario"].forEach(function (k) { p[k] = String(f.get(k) || "").trim(); });
+      p.compliance = {}; D.COMPLIANCE.forEach(function (c) { p.compliance[c.key] = f.get("comp_" + c.key) === "on"; });
+      p.backupIds = S.creators.filter(function (c) { return f.get("bk_" + c.id) === "on" && p.shortlistIds.indexOf(c.id) < 0; }).map(function (c) { return c.id; });
+      if (p.status === "sent" && !p.sentOn) p.sentOn = today(); if (p.status === "sent" && !p.followUpOn) p.followUpOn = D.addDays(p.sentOn, 3);
+      var fuEl = $("#pp-fu"); if (fuEl && fuEl.value !== p.followUpOn) fuEl.value = p.followUpOn; }
     p.caseIds = S.campaigns.filter(function (cp) { return f.get("case_" + cp.id) === "on"; }).map(function (cp) { return cp.id; });
     if ($("#pp-short .checks")) p.shortlistIds = S.creators.filter(function (c) { return f.get("sl_" + c.id) === "on"; }).map(function (c) { return c.id; });
     p.scenarios.forEach(function (sc) {
@@ -795,7 +828,7 @@
   }
   function proposalHtml(p) {
     var b = byId(S.brands, p.brandId), sl = proposalCreators(p), n = 0;
-    var on = function (k) { return p.sections[k] !== false; };
+    var on = function (k) { return ppOn(p, k); };
     var sec = function (k, title, body) { if (!on(k) || !body) return ""; n++; return '<section class="pp-sec"><h2><span>' + n + "</span>" + esc(title) + "</h2>" + body + "</section>"; };
     var sc = p.scenarios.map(function (x) { return { s: x, r: D.proposalScenario(x, sl, S.agency) }; });
     var real = S.creators.filter(function (c) { return !c.sample; }).length;
@@ -829,12 +862,20 @@
     var commercials = sc.length ? '<div class="tablewrap"><table><thead><tr><th></th>' + sc.map(function (x) { return "<th>" + esc(x.s.name || "Scenario") + "</th>"; }).join("") + "</tr></thead><tbody>" + keys.filter(function (k) { return k === "creators" || k === "agency" || sc.some(function (x) { return x.r.lines.filter(function (l) { return l.key === k; })[0].amount > 0; }); }).map(function (k) {
       return "<tr><td>" + esc(sc[0].r.lines.filter(function (l) { return l.key === k; })[0].label) + "</td>" + sc.map(function (x) { var a = x.r.lines.filter(function (l) { return l.key === k; })[0].amount; return "<td>" + (a ? D.fmtINR(a) : "-") + "</td>"; }).join("") + "</tr>";
     }).join("") + "<tr><td><b>Total</b></td>" + sc.map(function (x) { return "<td><b>" + D.fmtINR(x.r.total) + "</b></td>"; }).join("") + "</tr></tbody></table></div>" + '<p class="small muted">Creator fees use each creator\'s rate card. Each line is shown separately so you can compare it with any other quote.</p>' : "";
+    var bm = D.rateBenchmarks(S.creators), bk = Object.keys(bm);
+    var rateCard = bk.length ? '<div class="tablewrap"><table><thead><tr><th>Reach tier</th><th>Creators rated</th><th>Lowest Reel</th><th>Typical Reel</th><th>Highest Reel</th></tr></thead><tbody>' + D.TIERS.filter(function (t) { return bm[t[0]]; }).map(function (t) { var x = bm[t[0]]; return "<tr><td>" + esc(t[1]) + "</td><td>" + x.n + "</td><td>" + D.fmtINR(x.min) + "</td><td>" + D.fmtINR(x.median) + "</td><td>" + D.fmtINR(x.max) + "</td></tr>"; }).join("") + '</tbody></table></div><p class="small muted">Taken from this agency\'s own roster. Rates exclude GST. A tier needs three rated creators to appear.</p>' : "";
+    var usageLabel = { organic: "Creator's page only", brandorganic: "Brand's own pages (organic)", paid: "Paid ads and whitelisting" }[p.rightsUsage];
+    var rightsTable = '<div class="tablewrap"><table><tbody><tr><td>Usage</td><td>' + esc(usageLabel) + (p.rightsUsage !== "organic" && p.rightsDays ? " for " + p.rightsDays + " days after go-live" : "") + "</td></tr>" + (p.exclusivity ? "<tr><td>Exclusivity</td><td>" + esc(p.exclusivity) + "</td></tr>" : "") + (p.paymentTerms ? "<tr><td>Payment terms</td><td>" + esc(p.paymentTerms) + "</td></tr>" : "") + "</tbody></table></div>";
+    var ticked = D.complianceChecklist(p).filter(function (c) { return c.done; });
+    var commit = ticked.length ? "<p><b>Compliance commitments</b></p><ul>" + ticked.map(function (c) { return "<li>" + esc(c.label) + "</li>"; }).join("") + "</ul>" : "";
     var backups = "";
-    if (b) { var pool = S.creators.filter(function (c) { return p.shortlistIds.indexOf(c.id) < 0 && c.status === "onboarded" && !D.creatorFit(b, c).excluded; }).map(function (c) { return { c: c, f: D.creatorFit(b, c).score + (p.city && D.lc(c.city) === D.lc(p.city) ? 20 : 0) }; }).sort(function (a, z) { return z.f - a.f; }).slice(0, 3);
+    if (p.backupIds.length) { var chosenB = p.backupIds.map(function (id) { return byId(S.creators, id); }).filter(Boolean); if (chosenB.length) backups = '<p><b>Backups ready:</b> ' + chosenB.map(function (c) { return esc(c.name) + (c.city ? " (" + esc(c.city) + ")" : ""); }).join(", ") + ".</p>"; }
+    else if (b) { var pool = S.creators.filter(function (c) { return p.shortlistIds.indexOf(c.id) < 0 && c.status === "onboarded" && !D.creatorFit(b, c).excluded; }).map(function (c) { return { c: c, f: D.creatorFit(b, c).score + (p.city && D.lc(c.city) === D.lc(p.city) ? 20 : 0) }; }).sort(function (a, z) { return z.f - a.f; }).slice(0, 3);
       if (pool.length) backups = '<p><b>Backups ready:</b> ' + pool.map(function (x) { return esc(x.c.name) + (x.c.city ? " (" + esc(x.c.city) + ")" : ""); }).join(", ") + ".</p>"; }
-    var nextHtml = paras(p.next) + (p.validUntil ? '<p><b>This proposal is valid until ' + esc(fmtDate(p.validUntil)) + ".</b></p>" : "");
+    var gates = p.stagedApproval ? "<ul>" + [p.gate1, p.gate2].filter(Boolean).map(function (g) { return "<li>" + esc(g) + "</li>"; }).join("") + "</ul>" + (p.stopRule ? "<p><b>Stop rule:</b> " + esc(p.stopRule) + "</p>" : "") : "";
+    var nextHtml = paras(p.next) + gates + (p.validUntil ? '<p><b>This proposal is valid until ' + esc(fmtDate(p.validUntil)) + ".</b></p>" : "");
     var head = '<div class="pp-cover"><div class="pp-ag">' + esc(S.agency.name || "Your agency") + "</div><h1>" + esc(p.title || "Influencer campaign proposal") + "</h1><p>" + (b ? "Prepared for " + esc(b.name) + " · " : "") + esc(fmtDate(p.createdAt || today())) + (S.agency.owner ? " · " + esc(S.agency.owner) : "") + "</p></div>";
-    return '<div class="pp-doc">' + head + sec("summary", "Decision summary", summary) + sec("audience", "Brand and audience", audience) + sec("proof", "Campaign proof", proof) + sec("network", "Creator network", network) + sec("shortlist", "Proposed shortlist", shortlist) + sec("deliverables", "Deliverables", deliverables) + sec("timeline", "Timeline", timeline) + sec("commercials", "Commercials", commercials) + sec("measurement", "Measurement", paras(p.measurement)) + sec("terms", "Rights and terms", paras(p.terms)) + sec("risk", "Risk and backups", paras(p.risk) + backups) + sec("next", "Next step", nextHtml) + "</div>";
+    return '<div class="pp-doc">' + head + sec("summary", "Decision summary", summary) + sec("audience", "Brand and audience", audience) + sec("proof", "Campaign proof", proof) + sec("network", "Creator network", network) + sec("shortlist", "Proposed shortlist", shortlist) + sec("deliverables", "Deliverables", deliverables) + sec("timeline", "Timeline", timeline) + sec("commercials", "Commercials", commercials) + sec("ratecard", "Rate card by tier", rateCard) + sec("measurement", "Measurement", paras(p.measurement)) + sec("terms", "Rights and terms", rightsTable + paras(p.terms) + commit) + sec("risk", "Risk and backups", paras(p.risk) + backups) + sec("next", "Next step", nextHtml) + "</div>";
   }
   function renderProposalPreview() {
     var el = $("#pp-preview"); if (!el || !proposalCurrent) return;
@@ -842,7 +883,7 @@
     var box = $("#pp-issues"); if (box) box.innerHTML = iss.length ? '<div class="notice"><b>Before you send</b><ul>' + iss.map(function (m) { return "<li>" + esc(m) + "</li>"; }).join("") + "</ul></div>" : '<div class="notice ok"><b>Ready to send.</b> Every check passes.</div>';
     el.innerHTML = proposalHtml(p);
   }
-  function bindProposal() { if (!proposalCurrent) return; var a = $("#pp-short"), b = $("#pp-sc"); if (a) a.innerHTML = ppShortHtml(); if (b) b.innerHTML = ppScenarioHtml(); renderProposalPreview(); }
+  function bindProposal() { if (!proposalCurrent) return; var a = $("#pp-short"), b = $("#pp-sc"), c = $("#pp-comp"), k = $("#pp-bk"); if (a) a.innerHTML = ppShortHtml(); if (b) b.innerHTML = ppScenarioHtml(); if (c) c.innerHTML = ppCompHtml(); if (k) k.innerHTML = ppBackupHtml(); renderProposalPreview(); }
   function campaignDraft() {
     var q = route().query, b = q.get("b");
     return { id: D.uid("cp"), brandId: b && byId(S.brands, b) ? b : "", title: "", creatorIds: [], budget: "", start: "", end: "", results: {}, postLinks: [], quote: "", learnings: "", deals: {}, baseUrl: "", window: 14, tieBreaker: "code", clientReview: false, backupIds: [], headline: "views", reportSent: "", renewalDone: false };
@@ -1409,6 +1450,26 @@
       case "proposal-new": location.hash = "#/proposal/new"; break;
       case "proposal-del": confirmBox("Delete this proposal?", "Delete", function () { S.proposals = S.proposals.filter(function (x) { return x.id !== id; }); save(); location.hash = "#/proposals"; toast("Proposal deleted"); }); break;
       case "pp-print": printSection("#pp-preview"); break;
+      case "pp-download": {
+        var pd = readProposal(), css = "";
+        try { Array.prototype.forEach.call(document.styleSheets, function (ss) { try { Array.prototype.forEach.call(ss.cssRules, function (r) { if (!/^@media \(prefers-color-scheme/.test(r.cssText)) css += r.cssText + "\n"; }); } catch (e) { /* skip */ } }); } catch (e2) { /* skip */ }
+        var doc = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(pd.title || "Proposal") + "</title><style>" + css + "\nbody{background:#fff;color:#14201b;max-width:900px;margin:0 auto;padding:32px 20px}</style></head><body>" + proposalHtml(pd) + "</body></html>";
+        download((D.slugify(pd.title) || "proposal") + ".html", doc, "text/html"); toast("Proposal file downloaded"); break;
+      }
+      case "pp-to-campaign": {
+        var pc = readProposal(), pb = byId(S.brands, pc.brandId);
+        if (!pb || !pc.title) { toast("Choose the brand and give the proposal a title first.", true); break; }
+        if (!pc.shortlistIds.length) { toast("Pick creators for the shortlist first.", true); break; }
+        if (!pc.scenarios.length) { toast("Add a budget scenario first.", true); break; }
+        confirmBox("Create a campaign from this proposal? It adds " + pc.shortlistIds.length + " creators with fees, dates and usage rights filled in, and marks the proposal as won.", "Create campaign", function () {
+          var cmp = D.proposalToCampaign(pc, pb, S.creators, S.agency); pc.status = "won"; pc.campaignId = cmp.id;
+          if (!pc.chosenScenario && pc.scenarios[0]) pc.chosenScenario = pc.scenarios[0].id;
+          var ipc = S.proposals.map(function (x) { return x.id; }).indexOf(pc.id), copy = JSON.parse(JSON.stringify(pc)); if (ipc < 0) S.proposals.push(copy); else S.proposals[ipc] = copy;
+          S.campaigns.push(cmp); logEvent("proposal", "Campaign created from proposal: " + pc.title);
+          if (pb.stage !== "won") moveStage(pb, "won"); else save();
+          location.hash = "#/campaign/" + cmp.id; toast("Campaign created. Check the fees and dates.");
+        }); break;
+      }
       case "pp-sc-add": { readProposal(); if (proposalCurrent.scenarios.length < 3) { proposalCurrent.scenarios.push(scenarioDraft(["Lean", "Standard", "Amplified"][proposalCurrent.scenarios.length] || "Scenario")); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); } else toast("Three scenarios is the most a brand can compare.", true); break; }
       case "pp-sc-del": { readProposal(); proposalCurrent.scenarios = proposalCurrent.scenarios.filter(function (x) { return x.id !== id; }); $("#pp-sc").innerHTML = ppScenarioHtml(); renderProposalPreview(); break; }
       case "campaign-del": confirmBox("Delete this campaign?", "Delete", function () { S.campaigns = S.campaigns.filter(function (c) { return c.id !== id; }); save(); location.hash = "#/campaigns"; toast("Campaign deleted"); }, true); break;

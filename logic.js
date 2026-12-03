@@ -772,7 +772,7 @@
     sc = sc || {}; var reels = num(sc.reels), stories = num(sc.stories), posts = num(sc.posts);
     var fees = 0, missing = 0;
     (creators || []).forEach(function (c) {
-      var r = num(c.rateReel), st = num(c.rateStory), po = num(c.ratePost);
+      var r = num(c.rateReel), st = num(c.rateStory), po = num(c.rateStatic) || num(c.ratePost);
       if ((reels && !(r > 0)) || (stories && !(st > 0))) missing++;
       fees += reels * r + stories * st + posts * po;
     });
@@ -803,7 +803,11 @@
       measurement: "Every creator gets their own tracked link or code. We check results 7 and 30 days after each post and report against one primary KPI. The attribution rule is fixed before anything is posted.",
       terms: "Usage: organic posting on the creator's handle. Paid use or whitelisting is priced separately. Revisions: two rounds included. Payment terms: agreed in writing before booking. Disclosure: every post carries a clear paid-partnership label at the start. We cannot guarantee results.",
       risk: "If a creator drops out or slips, a backup from the same city and category replaces them. You are told the same day.",
-      next: "Choose a scenario and confirm the start date by the validity date. We then verify creators and confirm rights before any production spend."
+      next: "Choose a scenario and confirm the start date by the validity date. We then verify creators and confirm rights before any production spend.",
+      rightsUsage: "organic", rightsDays: 0, exclusivity: "", paymentTerms: "", stagedApproval: true,
+      gate1: "Gate 1: you approve outreach and creator verification only. No production spend is released.",
+      gate2: "Gate 2: production starts once audience data, rights pricing and creator availability are confirmed.",
+      stopRule: "If the primary KPI is below half of its target at the Day 14 read, we pause new spend and agree a fix or a stop with you."
     };
   }
   function proposalIssues(p, creators) {
@@ -818,8 +822,93 @@
     var sl = (creators || []).filter(function (c) { return (p.shortlistIds || []).indexOf(c.id) >= 0; });
     var gated = sl.filter(function (c) { return shortlistGates(c).length; }).length;
     if (gated) out.push(gated + " shortlisted creator" + (gated === 1 ? " has" : "s have") + " details still to confirm. They are marked in the proposal.");
+    if (p.rightsUsage && p.rightsUsage !== "organic" && !(num(p.rightsDays) > 0)) out.push("Paid or brand-page use is chosen but no usage duration is set.");
+    if (p.stagedApproval && !String(p.stopRule || "").trim()) out.push("Add a stop rule so the brand knows when spend pauses.");
+    if (complianceChecklist(p).some(function (x) { return x.key === "tds" && x.applies && !x.done; })) out.push("Seeding is in the budget: confirm the TDS item in the compliance checklist.");
+    sl.forEach(function (c) { var rc = rateCheck(c, creators); if (rc.status === "high" || rc.status === "low") out.push(c.name + ": " + rc.message); });
     (p.scenarios || []).forEach(function (sc) { var r = proposalScenario(sc, sl, {}); if (r.missingRates) out.push("Scenario \"" + (sc.name || "Untitled") + "\": " + r.missingRates + " creator" + (r.missingRates === 1 ? " has" : "s have") + " no rate for the chosen deliverables, so fees are understated."); });
     return out;
+  }
+
+  /* Rights ending soon or recently ended across every campaign deal. Organic-only use needs no register. */
+  function rightsRegister(campaigns, creators, brands, today) {
+    today = today || todayISO(); var out = [];
+    (campaigns || []).forEach(function (cp) {
+      var b = (brands || []).filter(function (x) { return x.id === cp.brandId; })[0];
+      Object.keys(cp.deals || {}).forEach(function (id) {
+        var d = cp.deals[id]; if (!d || !d.usageEnd || !d.usage || d.usage === "none" || d.usage === "organic") return;
+        var cr = (creators || []).filter(function (x) { return x.id === id; })[0], days = daysBetween(today, d.usageEnd);
+        if (days > 60 || days < -90) return;
+        out.push({ campaignId: cp.id, title: cp.title || "", brand: b ? b.name : "", creator: cr ? cr.name : "", usage: d.usage, end: d.usageEnd, days: days, status: days < 0 ? "ended" : days <= 30 ? "soon" : "ok" });
+      });
+    });
+    return out.sort(function (a, z) { return a.days - z.days; });
+  }
+  var COMPLIANCE = [
+    { key: "disclosure", label: "Paid-partnership label at the start of every post", detail: "Verbal disclosure too on YouTube and live streams. Brand reviews content before it goes live." },
+    { key: "claims", label: "Product and health claims reviewed before posting", detail: "Creators use only approved claims." },
+    { key: "tds", label: "TDS on non-cash benefits", detail: "Products, meals or stays above Rs 20,000 a year per creator attract 10% TDS under section 194R. Record the fair market value and issue the certificate. Confirm with your CA." },
+    { key: "gst", label: "GST invoicing", detail: "Creators who need GST registration invoice properly. Agency GST is shown on the agency fee and production." },
+    { key: "sebi", label: "Finance or investment content", detail: "Creators giving investment advice hold SEBI registration as an adviser or analyst. Skip if not relevant." },
+    { key: "dpdp", label: "Customer data", detail: "Any data collected through codes or forms has consent, a stated purpose and a retention period." }
+  ];
+  function complianceChecklist(p) {
+    var seeds = (p.scenarios || []).some(function (sc) { return num(sc.seeding) > 0; });
+    return COMPLIANCE.map(function (c) { return { key: c.key, label: c.label, detail: c.detail, applies: c.key === "tds" ? seeds : true, done: !!(p.compliance && p.compliance[c.key]) }; });
+  }
+  function median2(a) { a = a.slice().sort(function (x, y) { return x - y; }); var n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : 0; }
+  /* Rates compared with your own roster, not an outside market guess. Needs three rated creators in a tier. */
+  function rateBenchmarks(creators) {
+    var g = {};
+    (creators || []).forEach(function (c) { var t = tierOf(c.followers); if (t && num(c.rateReel) > 0) (g[t] = g[t] || []).push(num(c.rateReel)); });
+    var out = {};
+    TIERS.forEach(function (t) { var a = g[t[0]]; if (a && a.length >= 3) out[t[0]] = { tier: t[0], label: t[1], n: a.length, median: Math.round(median2(a)), min: Math.min.apply(null, a), max: Math.max.apply(null, a) }; });
+    return out;
+  }
+  function proposalTotal(p, creators, agency) {
+    var sc = (p.scenarios || [])[0]; if (!sc) return 0;
+    var chosen = (p.scenarios || []).filter(function (x) { return x.id === p.chosenScenario; })[0] || sc;
+    return proposalScenario(chosen, (creators || []).filter(function (c) { return (p.shortlistIds || []).indexOf(c.id) >= 0; }), agency).total;
+  }
+  var SIZE_BANDS = [["Under Rs 50K", 0, 50000], ["Rs 50K to 2 lakh", 50000, 200000], ["Over Rs 2 lakh", 200000, Infinity]];
+  function proposalStats(proposals, brands, creators, agency, today) {
+    today = today || todayISO();
+    var dec = (proposals || []).filter(function (p) { return p.status === "won" || p.status === "lost"; });
+    var won = dec.filter(function (p) { return p.status === "won"; }).length;
+    function grp(keyFn) {
+      var m = {}; dec.forEach(function (p) { var k = keyFn(p); if (!k) return; m[k] = m[k] || { key: k, won: 0, lost: 0 }; m[k][p.status]++; });
+      return Object.keys(m).map(function (k) { var x = m[k]; x.rate = Math.round(x.won / (x.won + x.lost) * 100); return x; }).sort(function (a, b) { return (b.won + b.lost) - (a.won + a.lost); });
+    }
+    var brandOf = function (p) { return (brands || []).filter(function (b) { return b.id === p.brandId; })[0]; };
+    var reasons = {};
+    dec.filter(function (p) { return p.status === "lost" && String(p.lostReason || "").trim(); }).forEach(function (p) { var k = String(p.lostReason).trim().toLowerCase(); reasons[k] = (reasons[k] || 0) + 1; });
+    return {
+      decided: dec.length, won: won, lost: dec.length - won, rate: dec.length ? Math.round(won / dec.length * 100) : null,
+      byCategory: grp(function (p) { var b = brandOf(p); return b ? titleCase(b.category || "other") : ""; }),
+      bySize: grp(function (p) { var t = proposalTotal(p, creators, agency); var band = SIZE_BANDS.filter(function (x) { return t >= x[1] && t < x[2]; })[0]; return t > 0 && band ? band[0] : ""; }),
+      reasons: Object.keys(reasons).map(function (k) { return { reason: k, count: reasons[k] }; }).sort(function (a, b) { return b.count - a.count; }),
+      followUps: (proposals || []).filter(function (p) { return p.status === "sent" && p.followUpOn && p.followUpOn <= today; })
+    };
+  }
+  /* Turns an approved proposal into a campaign with creators, fees, dates and usage rights filled in. */
+  function proposalToCampaign(p, brand, creators, agency) {
+    var chosen = (p.scenarios || []).filter(function (x) { return x.id === p.chosenScenario; })[0] || (p.scenarios || [])[0] || {};
+    var sl = (creators || []).filter(function (c) { return (p.shortlistIds || []).indexOf(c.id) >= 0; });
+    var tl = proposalTimeline(p.start), at = function (k) { var x = tl.filter(function (y) { return y.key === k; })[0]; return x ? x.date : ""; };
+    var live = at("live"), usage = p.rightsUsage === "paid" || p.rightsUsage === "brandorganic" ? p.rightsUsage : "organic";
+    var deals = {};
+    sl.forEach(function (c) {
+      var fee = num(chosen.reels) * num(c.rateReel) + num(chosen.stories) * num(c.rateStory) + num(chosen.posts) * (num(c.rateStatic) || num(c.ratePost));
+      var d = { fee: fee, usage: usage, usageEnd: usage !== "organic" && num(p.rightsDays) > 0 && live ? addDays(live, num(p.rightsDays)) : "", exclusivity: p.exclusivity || "", draftDue: at("draft"), postDue: live, stage: "briefed" };
+      deals[c.id] = syncStage(d);
+    });
+    var base = String(p.title || "").replace(/^influencer campaign proposal( for)?/i, "").trim(), campTitle = !base || (brand && lc(base) === lc(brand.name)) ? (brand ? brand.name + " campaign" : "Campaign") : (brand && lc(base).indexOf(lc(brand.name)) < 0 ? brand.name + " - " + base : base);
+    return {
+      id: uid("cp"), brandId: p.brandId, proposalId: p.id, title: campTitle,
+      creatorIds: sl.map(function (c) { return c.id; }), budget: proposalScenario(chosen, sl, agency).total, start: p.start || "", end: at("report35"),
+      results: {}, postLinks: [], quote: "", learnings: "", deals: deals, baseUrl: "", window: 14, tieBreaker: "code", clientReview: false,
+      backupIds: (p.backupIds || []).filter(function (id) { return (p.shortlistIds || []).indexOf(id) < 0; }), headline: "views", reportSent: "", renewalDone: false
+    };
   }
   function slugify(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
   /* One link and one code per creator, with the attribution rules stated up front. */
@@ -1227,7 +1316,7 @@
     encodeJoin: encodeJoin, decodeJoin: decodeJoin,
     CADENCE: CADENCE, CHANNELS: CHANNELS, ONBOARD_STEPS: ONBOARD_STEPS, USAGE: USAGE, BRIEF_FIELDS: BRIEF_FIELDS, primaryContact: primaryContact, syncPrimary: syncPrimary, waLink: waLink, mailLink: mailLink,
     cadenceState: cadenceState, applyTouch: applyTouch, touchMessages: touchMessages, onboardProgress: onboardProgress, briefText: briefText,
-    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
+    dealIssues: dealIssues, dealTotals: dealTotals, DEAL_STAGES: DEAL_STAGES, dealStage: dealStage, syncStage: syncStage, deliveryIssues: deliveryIssues, trackingKit: trackingKit, attributionRule: attributionRule, payout: payout, payoutTotals: payoutTotals, resultChecks: resultChecks, CHECK_DAYS: CHECK_DAYS, swapCreator: swapCreator, nudgeText: nudgeText, slugify: slugify, matchLogoFile: matchLogoFile, TIERS: TIERS, tierOf: tierOf, safeHttp: safeHttp, hasStats: hasStats, networkRollup: networkRollup, shortlistGates: shortlistGates, GATE_LABEL: GATE_LABEL, proposalScenario: proposalScenario, proposalTimeline: proposalTimeline, proposalDefaults: proposalDefaults, proposalIssues: proposalIssues, rightsRegister: rightsRegister, COMPLIANCE: COMPLIANCE, complianceChecklist: complianceChecklist, rateBenchmarks: rateBenchmarks, proposalTotal: proposalTotal, proposalStats: proposalStats, proposalToCampaign: proposalToCampaign, afterCampaign: afterCampaign, brandCreatorHistory: brandCreatorHistory, clientReportText: clientReportText,
     sameBrand: sameBrand, mergeBrandRow: mergeBrandRow, brandIssues: brandIssues, brandsToRows: brandsToRows, BRAND_COLS: BRAND_COLS
   };
 });
